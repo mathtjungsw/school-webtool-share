@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 88;
+const MOBILE_SERVICE_VERSION = 89;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,8 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v89',title:'공용 서버 · PC 선택 설치 안내',body:'업무도우미 알림에서 새 PC 버전의 선택 기능과 교환·보강 초안 편집 방법을 안내합니다.',date:'2026-12-04'},
+  {key:'v1.1.54',title:'PC v1.1.54 · 필요한 판독 기능만 설치',body:'봉사활동 스캔 판독과 PDF 정밀 추출을 필요할 때 이 PC에 설치합니다. 환경설정에서 미리 받을 수도 있습니다. 로그인 후 교환·보강 계획서 초안은 시간표를 기다리는 동안에도 편집할 수 있습니다.',date:'2026-12-04'},
   {key:'server-v88',title:'공용 서버 · 실험실 이전 테스트 안내',body:'PC 실험실 세 메뉴에서 기존 서비스와 이전 테스트 화면을 선택할 수 있습니다.',date:'2026-11-27'},
   {key:'v1.1.53',title:'PC v1.1.53 · 실험실 이전 테스트 안내',body:'진로검사, 야자 도장판, 웅천 서가를 실험실에 모았습니다. 각 메뉴를 열면 이전 테스트 안내가 먼저 뜹니다. 실제 이용은 기존 서비스 열기를 선택해 주세요.',date:'2026-11-27'},
   {key:'server-v87',title:'공용 서버 · 야자 도장판 안내',body:'PC 업무도우미의 학생·학사에서 2027학년도 야자 도장판을 열 수 있습니다.',date:'2026-11-27'},

@@ -43,6 +43,11 @@ function ToolButtons({id,manage=false,onInstalled}:{id:ToolId;manage?:boolean;on
   return <div className="space-y-1 text-sm" aria-label={toolTitles[id]}>
     {!manage && <small className="block text-slate-600">선택 설치 · {toolTitles[id]}</small>}
     {manage && <p className="font-bold text-slate-900">{toolTitles[id]} <small className="font-normal text-slate-600">{row.version}</small></p>}
+    {manage && <p className="text-sm text-slate-700">
+      {id === 'ocr'
+        ? '종이 봉사활동 확인서를 스캔한 PDF에서 학생과 봉사 시간을 읽습니다.'
+        : 'PDF의 표와 문단을 텍스트로 꺼냅니다. 만능 파일 파서에서도 함께 사용합니다.'}
+    </p>}
     {loading ? <div><progress aria-label="설치 진행률" value={row.received} max={row.bytes}/> {toolSize(row.received)} / {toolSize(row.bytes)} <button className="btn-ghost" onClick={()=>void action(()=>window.electron.optionalTools.cancel(id))}>설치 취소</button></div>
     :installed ? <div><span className="text-emerald-800">설치됨{manage?' · '+toolSize(row.installedBytes):''}</span> {onInstalled && <button className="btn-primary" onClick={onInstalled}>이어서 처리</button>} {manage && <button className="btn-secondary" onClick={()=>setConfirm(true)}>기능 파일 제거</button>}</div>
     :<button className="btn-secondary" disabled={busy} title={toolTitles[id]} onClick={()=>void install()}>{row.phase==='error'?'다시 시도':onInstalled?'설치하고 이어서 처리':'이 PC에 설치'} · {toolSize(row.bytes)}</button>}

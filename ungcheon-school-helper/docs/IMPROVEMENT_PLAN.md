@@ -2,7 +2,7 @@
 
 ## 2026-12-04 PC 업무별 선택 설치와 시작 시간 단축
 
-**상태 · 1.1.54-preview.1 로컬 시험판 제작·검증 완료 / 정식 배포 대기**
+**상태 · 1.1.54-preview.1 로컬 시험판 제작 완료 / 주요 흐름 검증 완료 / 관리 화면 설명 문구와 일부 검증 남음**
 **적용 기준 · Windows 정식판 1.1.53, 등록 메뉴 51개와 실험실 수업 출결 1개**
 
 선생님은 같은 업무도우미에서 필요한 메뉴를 바로가기에 놓고, 무거운 판독 도구는 해당 업무를 처음 사용할 때 이 PC에 한 번만 받는다. 봉사 확인서를 직접 작성하거나 엑셀로 내신을 계산하는 선생님은 스캔 판독 도구 없이 업무를 시작할 수 있어야 한다.
@@ -53,6 +53,8 @@
 설계 근거는 정식판의 메뉴 목록, 메인 프로세스의 시작 코드, 봉사 판독 및 파일 형식별 처리 경로다. [정식판 메뉴 목록](https://github.com/mathtjungsw/school-webtool-share/blob/8823f03b/ungcheon-school-helper/src/config/navigationRegistry.ts) · [메인 프로세스](https://github.com/mathtjungsw/school-webtool-share/blob/8823f03b/ungcheon-school-helper/electron/main/index.ts) · [봉사 PDF 판독](https://github.com/mathtjungsw/school-webtool-share/blob/8823f03b/ungcheon-school-helper/electron/main/volunteer-pdf.ts) · [파일 형식별 처리](https://github.com/mathtjungsw/school-webtool-share/blob/8823f03b/ungcheon-school-helper/src/services/fileParser/index.ts)
 
 ### 5. 로컬 시험판 결과
+
+환경설정에는 두 기능의 이름·상태·용량이 표시된다. 계획한 기능별 사용 예시 한 줄은 추가할 항목이다. 시험판 설치본에서 추가 확인할 항목은 수기·한글 봉사 확인서 발급, 출석부·세특 출력, 생기부 블라인드 사본과 인사 PDF 처리, 다운로드 도중 실제 연결 종료·앱 종료 후 복구다. 임시 폴더 복구 자동 시험과 실제 앱 종료 재현은 검증 범위가 다르다.
 
 웅천고 업무도우미에서 **환경설정 → 선택 기능 관리**를 열거나 업무 중 설치 안내를 누르면 이 PC에 필요한 기능을 추가할 수 있다. 스캔 판독은 25.5 MB를 내려받아 57.6 MB를 쓰며, PDF 정밀 추출은 22.5 MB를 내려받아 24.2 MB를 쓴다. 정밀 추출은 Java 11 이상이 필요하다. Java가 설치된 PC에서는 관리 화면에서 `bin/java.exe`를 지정할 수 있다.
 

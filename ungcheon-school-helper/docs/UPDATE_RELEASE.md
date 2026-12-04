@@ -10,14 +10,18 @@
 2. 수정 사항을 GitHub 저장소의 `main` 브랜치에 반영합니다.
 3. GitHub Actions가 현재 최신 Release를 확인합니다.
 4. 패치 버전을 자동으로 하나 올립니다. 예: `1.0.1` → `1.0.2`
-5. 타입 검사와 Windows 패키징에 성공하면 다음 세 파일을 새 Release에 게시합니다.
+5. 타입 검사와 Windows 패키징 후 다섯 파일을 릴리스 초안에 올립니다. 파일 크기와 SHA-256을 확인한 뒤 공개합니다.
    - `UngcheonSchoolHelper-Setup-버전.exe`
    - `UngcheonSchoolHelper-Setup-버전.exe.blockmap`
    - `latest.yml`
+   - `ocr-버전.zip`
+   - `pdf-버전.zip`
 6. 기존 프로그램은 다음 실행 시 새 버전을 자동으로 내려받습니다.
 
 앱 소스와 무관한 문서나 학교 공유 서버 코드만 수정한 경우에는 불필요한 앱 Release를
 만들지 않습니다.
+
+기본 앱에는 선택 기능의 학교 배포 공개키와 서명 목록을 포함합니다. 선택 기능을 다시 빌드했을 때 기존 서명과 일치하면 그 목록을 재사용합니다. 버전이나 내용이 바뀌면 학교 배포키로 목록을 서명합니다. 자동 빌드는 저장소 Actions 시크릿 `UNGCHEON_OPTIONAL_SIGNING_KEY_PEM`을 사용하고, 로컬 서명은 `UNGCHEON_OPTIONAL_SIGNING_KEY`에 지정한 키 파일도 지원합니다. 배포 안내에는 기본 설치 파일만 연결하며, 선택 기능은 업무도우미의 환경설정 또는 첫 판독 화면에서 받습니다.
 
 ## 배포 상태 확인
 

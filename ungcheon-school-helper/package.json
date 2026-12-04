@@ -1,6 +1,6 @@
 {
-  "name": "ungcheon-school-helper-optional-preview",
-  "version": "1.1.54-preview.1",
+  "name": "ungcheon-school-helper",
+  "version": "1.1.54",
   "description": "웅천고등학교 교직원을 위한 통합 업무 지원 프로그램",
   "main": "out/main/index.js",
   "author": "웅천고등학교",
@@ -15,7 +15,7 @@
     "build": "electron-vite build",
     "deploy:apps-script": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-apps-script.ps1",
     "build:optional": "node scripts/build-optional-tools.cjs",
-    "package": "npm run build:optional && npm --prefix ../ungcheon-mobile-pwa run build:preview && npm run build && electron-builder --win --dir && node scripts/package-windows.cjs && electron-builder --win nsis --prepackaged release-optional/win-unpacked --publish never",
+    "package": "npm run build:optional && npm run build && electron-builder --win --dir && node scripts/package-windows.cjs && electron-builder --win nsis --prepackaged release/win-unpacked --publish never",
     "package:dir": "npm run build && electron-builder --win --dir",
     "inventory:migration": "node scripts/inventory-firebase-migration.cjs"
   },
@@ -67,10 +67,10 @@
     "tesseract.js": "^7.0.0"
   },
   "build": {
-    "appId": "kr.hs.ungcheon.schoolhelper.optionalpreview",
-    "productName": "웅천고 업무도우미 선택설치 시험판",
+    "appId": "kr.hs.ungcheon.schoolhelper",
+    "productName": "웅천고 업무도우미",
     "directories": {
-      "output": "release-optional"
+      "output": "release"
     },
     "files": [
       "out/**/*",
@@ -81,20 +81,20 @@
       "!node_modules/@tesseract.js-data{,/**}"
     ],
     "extraResources": [
-      { "from": "../ungcheon-mobile-pwa/dist-preview", "to": "mobile-preview" },
       {
         "from": "resources",
         "to": ".",
         "filter": [
           "**/*",
           "!schedules/**",
+          "!fixtures/**",
           "!opendataloader-pdf-cli.jar",
           "!adiga*.json",
           "!admission-counseling-2027.pdf"
         ]
       }
     ],
-    "artifactName": "Ungcheon-Optional-Preview-Setup-${version}.${ext}",
+    "artifactName": "UngcheonSchoolHelper-Setup-${version}.${ext}",
     "win": {
       "icon": "resources/icon.ico",
       "signAndEditExecutable": false,
@@ -115,7 +115,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "웅천고 업무도우미 선택설치 시험판"
+      "shortcutName": "웅천고 업무도우미"
     },
     "publish": {
       "provider": "github",

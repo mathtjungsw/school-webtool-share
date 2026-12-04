@@ -75,7 +75,11 @@ async function install(id:ToolId,source:string,signal:AbortSignal) {
     if(space.bavail*space.bsize<item.installedBytes+1024*1024)throw Error('설치할 디스크 공간이 부족합니다.')
     staging=await mkdtemp(join(parent,'.partial-'))
     const response=await net.fetch(source+encodeURIComponent(item.file),{signal,credentials:'omit',cache:'no-store'})
-    if(!response.ok || !response.body)throw Error('시험용 기능 파일을 받을 수 없습니다. 시험자료 폴더와 연결을 확인해 주세요.')
+    if (!response.ok || !response.body) {
+      throw Error(app.getVersion().includes('-preview.')
+        ? '시험용 기능 파일을 받을 수 없습니다. 시험자료 폴더와 연결을 확인해 주세요.'
+        : '선택 기능 파일을 받을 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.')
+    }
     const reader=response.body.getReader()
     let received=0,last=0
     const parts:Uint8Array[]=[]
