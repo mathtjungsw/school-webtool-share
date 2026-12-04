@@ -14,8 +14,9 @@ function ensureWorker() {
 
 export async function parseInsaPdf(bytes: Uint8Array): Promise<InsaRecord> {
   ensureWorker()
-  const doc = await pdfjsLib.getDocument({ data: bytes }).promise
+  const task = pdfjsLib.getDocument({ data: bytes })
   try {
+    const doc = await task.promise
     const grids: PageGrid[] = []
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p)
@@ -24,6 +25,6 @@ export async function parseInsaPdf(bytes: Uint8Array): Promise<InsaRecord> {
     }
     return parseInsaGrids(grids)
   } finally {
-    await (doc as unknown as { destroy: () => Promise<void> }).destroy()
+    await task.destroy()
   }
 }
