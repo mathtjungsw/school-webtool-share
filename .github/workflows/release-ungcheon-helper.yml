@@ -159,6 +159,9 @@ jobs:
         shell: pwsh
         run: npm version $env:RELEASE_VERSION --no-git-tag-version --allow-same-version
 
+      - name: 운영 소스 비교 기준 가져오기
+        run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+
       - name: 타입 검사
         run: npm run typecheck
 
