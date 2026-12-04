@@ -2,7 +2,9 @@ import { readFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { createRequire } from 'module'
 import { createCanvas } from '@napi-rs/canvas'
-import { createWorker, OEM, PSM, type Worker } from 'tesseract.js'
+import type { Worker } from 'tesseract.js'
+import { requiredTool } from './optional-tools'
+import { openKoreanOcr } from './ocr-worker'
 import type { ParsedVolunteerForm, ParsedVolunteerParticipant } from './volunteer-hwp'
 
 const require = createRequire(import.meta.url)
@@ -61,7 +63,7 @@ export async function parseVolunteerPdfFile(filePath: string): Promise<Volunteer
       }
 
       pageModes.push('ocr')
-      worker ||= await createOfflineWorker()
+      worker ||= await openKoreanOcr(requiredTool('ocr', index + 1))
       const canvas = await renderPage(page)
       const parsed = await parseOcrPage(worker, canvas, index)
       forms.push(parsed.form)
@@ -107,17 +109,6 @@ function parseCoordinatorForm(pageText: string, formIndex: number): ParsedVolunt
   }
 }
 
-async function createOfflineWorker() {
-  const language = require('@tesseract.js-data/kor') as { langPath: string; gzip: boolean }
-  return createWorker('kor', OEM.LSTM_ONLY, {
-    langPath: language.langPath,
-    gzip: language.gzip,
-    cacheMethod: 'none',
-    workerPath: require.resolve('tesseract.js/src/worker-script/node/index.js'),
-    corePath: dirname(require.resolve('tesseract.js-core/package.json')),
-  })
-}
-
 async function renderPage(page: any) {
   const viewport = page.getViewport({ scale: PAGE_WIDTH / page.getViewport({ scale: 1 }).width })
   const canvas = createCanvas(PAGE_WIDTH, Math.round(viewport.height))
@@ -136,7 +127,7 @@ async function renderPage(page: any) {
 
 async function parseOcrPage(worker: Worker, canvas: any, formIndex: number) {
   const png = canvas.toBuffer('image/png')
-  await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, preserve_interword_spaces: '1' })
+  await worker.setParameters({ tessedit_pageseg_mode: '7' as import('tesseract.js').PSM, preserve_interword_spaces: '1' })
   const recognize = async (left: number, top: number, width: number, height: number) => {
     const result = await worker.recognize(png, { rectangle: { left, top, width, height } })
     return { text: cleanOcr(result.data.text), confidence: result.data.confidence }

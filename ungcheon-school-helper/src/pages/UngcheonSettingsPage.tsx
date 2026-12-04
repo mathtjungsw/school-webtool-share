@@ -172,6 +172,7 @@ export default function UngcheonSettingsPage() {
         <p className="text-sm text-slate-400 mt-1">웅천고 업무도우미의 학교·사용자·연동 정보를 관리합니다.</p>
       </header>
 
+      <OptionalToolSettings/>
       <Section icon={<School size={17} />} title="학교 기본정보">
         <div className="grid sm:grid-cols-2 gap-3">
           <ReadOnly label="학교명" value="웅천고등학교" />
@@ -407,3 +408,4 @@ function ReadOnly({ label, value }: { label: string; value: string }) {
     </div>
   )
 }
+import { OptionalToolSettings } from '../components/OptionalTools'

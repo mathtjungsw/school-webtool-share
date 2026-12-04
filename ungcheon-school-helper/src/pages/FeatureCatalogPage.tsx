@@ -116,6 +116,7 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
                           열기 <ArrowUpRight size={15} aria-hidden="true" />
                         </button>
                         {shortcutButton(item)}
+                        <OptionalMenuButton menu={item.id}/>
                       </div>
                     </div>
                   </article>
@@ -148,6 +149,7 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
                       <Icon size={16} aria-hidden="true" className="shrink-0 text-slate-500" /> {item.label}
                     </button>
                     {shortcutButton(item)}
+                        <OptionalMenuButton menu={item.id}/>
                     {canAddShortcut(item.id) && <button type="button" onClick={() => onHide(item.id)} title={`${item.label} 메뉴 숨기기`}
                       aria-label={`${item.label} 메뉴 숨기기`} disabled={!canEdit}
                       className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-50">
@@ -163,3 +165,4 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
     </section>
   )
 }
+import { OptionalMenuButton } from '../components/OptionalTools'

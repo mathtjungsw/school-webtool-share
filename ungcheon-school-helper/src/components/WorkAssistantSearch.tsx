@@ -174,6 +174,7 @@ export default function WorkAssistantSearch({
                         <h3 className="text-sm font-black text-slate-950">{result.title}</h3>
                       </div>
                       <p className="mt-2 text-xs font-semibold leading-relaxed text-slate-700">{result.summary}</p>
+                      <OptionalMenuButton menu={result.page}/>
                       {result.teacherContext && (
                         <p className="mt-2 text-[11px] font-semibold text-sky-900">
                           {teacherName ? `현재 설정된 교사: ${teacherName}` : '교사 이름이 아직 없습니다. 환경설정에서 이름을 먼저 등록하세요.'}
@@ -227,3 +228,4 @@ export default function WorkAssistantSearch({
     </div>
   )
 }
+import { OptionalMenuButton } from './OptionalTools'

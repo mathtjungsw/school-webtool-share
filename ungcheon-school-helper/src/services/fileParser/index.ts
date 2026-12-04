@@ -22,7 +22,7 @@ export async function parseFile(path: string, name: string): Promise<ParseResult
   }
   if (cat === 'doc') {
     if (ext === 'pdf') {
-      const r = await window.electron.extractDocument(path, 'markdown')
+      const r = await withOptionalTool(()=>window.electron.extractDocument(path, 'markdown'))
       if (!r?.success) throw new Error(r?.error === 'NO_JAVA' ? 'PDF 파싱에 Java가 필요합니다' : 'PDF 파싱 실패')
       return { kind: 'doc', markdown: r.content ?? '', format: ext }
     }
@@ -41,3 +41,4 @@ export function parseBytes(bytes: Uint8Array, name: string): ParseResult | null 
   if (cat === 'text' || cat === 'unsupported') return { kind: 'text', text: decodeText(bytes) }
   return null
 }
+import { withOptionalTool } from '../optionalToolRequest'

@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "composite": true,
+    "noEmit": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
@@ -106,6 +107,9 @@
     "src/services/helpClassSchedule.ts",
     "src/services/studentIdentityAudit.ts",
     "src/services/studentSpecificLocator.ts",
+    "src/services/studentLocationQuery.ts",
+    "src/services/studentLocationWorkbook.ts",
+    "src/services/optionalToolRequest.ts",
     "src/services/subjectRemarksPrint.ts",
     "src/services/volunteerWork.ts",
     "src/services/studentId.ts",

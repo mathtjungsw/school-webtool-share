@@ -1,12 +1,12 @@
 // Isolated loopback test service. Never connects to the production school hub.
 import { resolve, sep, extname } from 'node:path'
 import { createServer } from 'http'
-import { readFileSync, existsSync, writeFileSync, statSync } from 'fs'
+import { createReadStream, readFileSync, existsSync, writeFileSync, statSync } from 'fs'
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'crypto'
 import { createAttendanceLab } from './attendance-lab'
 import { LAB_STAFF } from './attendance-lab-data'
 
-export async function startPreviewBackend(configPath: string, mobileDirectory: string) {
+export async function startPreviewBackend(configPath: string, mobileDirectory: string, optionalDirectory = '', version = '') {
   let cfg: any = null
   const sessions = new Map<string, { name: string; expiresAt: string }>()
   const labTickets = new Map<string, string>()
@@ -55,6 +55,16 @@ export async function startPreviewBackend(configPath: string, mobileDirectory: s
     const desktopLabFrame = req.method === 'GET' && req.headers['sec-fetch-dest'] === 'iframe' && req.url === '/attendance-lab.html?layout=desktop'
     if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host) || (req.headers['sec-fetch-site'] === 'cross-site' && !desktopLabFrame)) { res.writeHead(403); res.end(); return }
     const url = new URL(req.url || '/', `http://${host}`)
+    if(req.method === 'GET' && optionalDirectory && ['ocr','pdf'].some(id=>url.pathname==='/optional/'+id+'-'+version+'.zip')) {
+      const file=resolve(optionalDirectory,url.pathname.slice('/optional/'.length))
+      if(!existsSync(file)){res.writeHead(404);res.end();return}
+      res.writeHead(200,{'Content-Type':'application/zip','Content-Length':statSync(file).size})
+      const stream=createReadStream(file)
+      stream.on('error',()=>res.destroy())
+      res.on('close',()=>stream.destroy())
+      stream.pipe(res)
+      return
+    }
     if (await attendanceLab.handle(req, res, url)) return
     if (req.method === 'GET' && mobileDirectory) {
       const file = resolve(mobileDirectory, '.' + (req.url === '/' ? '/index.html' : (req.url || '').split('?')[0]))

@@ -21,6 +21,18 @@ contextBridge.exposeInMainWorld('preview', {
   onUpdate: (cb: (state: any) => void) => { const fn = (_: unknown, state: any) => cb(state); ipcRenderer.on('preview:update', fn); return () => ipcRenderer.removeListener('preview:update', fn) },
 })
 contextBridge.exposeInMainWorld('electron', {
+  optionalTools: {
+    chooseJava: () => ipcRenderer.invoke('optional:java'),
+    list: () => ipcRenderer.invoke('optional:list'),
+    install: (id: string) => ipcRenderer.invoke('optional:install',id),
+    remove: (id: string) => ipcRenderer.invoke('optional:remove',id),
+    cancel: (id: string) => ipcRenderer.invoke('optional:cancel',id),
+    onChange: (callback: () => void) => {
+      const listener=()=>callback()
+      ipcRenderer.on('optional:changed',listener)
+      return ()=>{ipcRenderer.removeListener('optional:changed',listener)}
+    },
+  },
   // Window controls
   minimize: () => ipcRenderer.send('window:minimize'),
   maximize: () => ipcRenderer.send('window:maximize'),

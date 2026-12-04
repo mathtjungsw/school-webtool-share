@@ -513,7 +513,7 @@ function VerificationTab() {
         } else {
           setImportProgress(`HWP 확인서를 읽고 있습니다: ${fileNameFromPath(path)}`)
         }
-        const stored = await window.electron.importVolunteerHwp(path, allowDuplicate)
+        const stored = await withOptionalTool(()=>window.electron.importVolunteerHwp(path, allowDuplicate))
         current.push(stored)
         added += 1
       }
@@ -996,3 +996,4 @@ function Field({ label, wide, children }: { label: string; wide?: boolean; child
 function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) { return <button onClick={onClick} className={clsx('flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black', active ? 'bg-emerald-600 text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800')}>{icon}{label}</button> }
 function ActionButton({ onClick, icon, children, danger, disabled }: { onClick: () => void; icon: React.ReactNode; children: React.ReactNode; danger?: boolean; disabled?: boolean }) { return <button disabled={disabled} onClick={onClick} className={clsx('inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-bold disabled:opacity-50', danger ? 'border-rose-300 text-rose-700 dark:border-rose-700 dark:text-rose-300' : 'border-slate-300 text-slate-800 dark:border-slate-600 dark:text-slate-100')}>{icon}{children}</button> }
 function Summary({ label, value, tone = 'slate' }: { label: string; value: string; tone?: 'slate' | 'rose' | 'amber' | 'emerald' }) { const styles = { slate: 'bg-slate-100 dark:bg-slate-800', rose: 'bg-rose-50 text-rose-900 dark:bg-rose-950/50 dark:text-rose-100', amber: 'bg-amber-50 text-amber-950 dark:bg-amber-950/50 dark:text-amber-100', emerald: 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950/50 dark:text-emerald-100' }; return <div className={clsx('rounded-xl p-3', styles[tone])}><p className="text-xs font-bold opacity-75">{label}</p><p className="mt-1 text-lg font-black">{value}</p></div> }
+import { withOptionalTool } from '../services/optionalToolRequest'

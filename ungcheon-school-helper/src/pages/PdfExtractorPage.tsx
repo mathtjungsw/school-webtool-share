@@ -161,7 +161,7 @@ export default function PdfExtractorPage() {
       addLog(`처리 중: ${file.name}`)
 
       try {
-        const result = await window.electron?.extractDocument(file.path, ENGINE_FORMAT[format])
+        const result = await withOptionalTool(()=>window.electron.extractDocument(file.path, ENGINE_FORMAT[format]))
         if (!result?.success) {
           if (result?.error === 'NO_JAVA') throw new Error('Java가 설치되어 있지 않습니다')
           throw new Error(result?.error || 'IPC 오류')
@@ -417,3 +417,4 @@ export default function PdfExtractorPage() {
     </div>
   )
 }
+import { withOptionalTool } from '../services/optionalToolRequest'

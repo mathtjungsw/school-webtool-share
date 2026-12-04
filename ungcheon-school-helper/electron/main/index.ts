@@ -49,7 +49,7 @@ import {
   storeGeneratedVolunteerForms,
   updateVolunteerDocumentForms,
 } from './volunteer-storage'
-import { parseVolunteerPdfFile } from './volunteer-pdf'
+import { registerOptionalTools, requiredTool, usingTool, javaBinary } from './optional-tools'
 import {
   buildClassVolunteerHwpx,
   buildClassVolunteerPdf,
@@ -254,7 +254,7 @@ app.whenReady().then(async () => {
     const config = existsSync(profileConfig) && existsSync(credential) ? JSON.parse(readFileSync(profileConfig,'utf8')) : {salt,verifier:scryptSync(password,salt,32).toString('hex'),names:[name],caseVerifier:createHash('sha256').update('0000').digest('hex')}
     writeFileSync(profileConfig,JSON.stringify({...config,names:accounts,documents}))
     const mobileDirectory = app.isPackaged ? join(process.resourcesPath, 'mobile-preview') : join(app.getAppPath(), '..', 'ungcheon-mobile-pwa', 'dist-preview')
-    const server = await startPreviewBackend(profileConfig, mobileDirectory)
+    const server = await startPreviewBackend(profileConfig, mobileDirectory, process.env.UNGCHEON_PREVIEW_TOOL_DIRECTORY || join(app.getPath('home'),'Documents','웅천고 업무도우미 시험자료',app.getVersion()), app.getVersion())
     previewEndpoint = server.url
     writeFileSync(join(dir,'preview-address.txt'),previewEndpoint)
     app.on('will-quit', () => server.close())
@@ -375,6 +375,8 @@ ipcMain.handle = ((channel: string, listener: any) => originalHandle(channel, as
   return listener(event, ...args)
 })) as typeof ipcMain.handle
 
+registerOptionalTools(() => IS_PREVIEW ? previewEndpoint + '/optional/' : 'https://github.com/mathtjungsw/school-webtool-share/releases/download/ungcheon-helper-v' + app.getVersion() + '/')
+
 // Config IPC
 // C-1: 허용 키 접두어 화이트리스트 — 렌더러가 임의 키를 주입하는 것을 방지
 const ALLOWED_CONFIG_KEY_PREFIXES = [
@@ -388,7 +390,7 @@ const ALLOWED_CONFIG_KEY_PREFIXES = [
   'widget.',
 ]
 function isAllowedConfigKey(key: string): boolean {
-  return ALLOWED_CONFIG_KEY_PREFIXES.some(p => key.startsWith(p))
+  return key === 'navigation.shortcuts.v1' || ALLOWED_CONFIG_KEY_PREFIXES.some(p => key.startsWith(p))
 }
 
 ipcMain.handle('config:get', (_, key: string) => store.get(key))
@@ -475,7 +477,7 @@ ipcMain.handle('volunteer:storeGeneratedForms', (_, title: string, forms: unknow
 ipcMain.handle('volunteer:importHwp', async (_, filePath: string, allowDuplicate = false) => {
   const abs = pathResolve(filePath)
   const isPdf = abs.toLowerCase().endsWith('.pdf')
-  const parsed = isPdf ? await parseVolunteerPdfFile(abs) : null
+  const parsed = isPdf ? await usingTool('ocr', async () => (await import('./volunteer-pdf')).parseVolunteerPdfFile(abs)) : null
   const forms = parsed?.forms || parseVolunteerHwpFile(abs)
   return importVolunteerHwpFile(abs, {
     formCount: forms.length,
@@ -832,11 +834,7 @@ ipcMain.handle('document:parseFile', async (_, filePath: string) => {
 
 // ── PDF 텍스트 추출 (opendataloader-pdf JAR 엔진) ─────────────────────────────
 // kordoc 대비 정밀한 레이아웃 추출. Java 11+ 필요.
-function resolveOpendataJar(): string {
-  return process.env['ELECTRON_RENDERER_URL']
-    ? join(__dirname, '../../resources/opendataloader-pdf-cli.jar')  // dev
-    : join(process.resourcesPath, 'opendataloader-pdf-cli.jar')      // prod
-}
+
 
 // 출력 디렉토리에서 지정 확장자 파일을 재귀적으로 탐색
 function findOutputFile(dir: string, ext: string): string | null {
@@ -879,7 +877,7 @@ const TESSERACT_DEFAULT = 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe'
 // Java 설치 여부 확인
 ipcMain.handle('pdf:checkJava', async () => {
   try {
-    await execFileAsync('java', ['-version'], { timeout: 10000 })
+    await execFileAsync(javaBinary(), ['-version'], { timeout: 10000 })
     return true
   } catch {
     return false
@@ -931,7 +929,7 @@ async function runHybrid(
     if (!ready) return null
 
     // 첫 실행 시 OCR 모델 다운로드로 오래 걸릴 수 있어 timeout 10분
-    await execFileAsync('java', [
+    await execFileAsync(javaBinary(), [
       '-Dfile.encoding=UTF-8',
       '-Djava.awt.headless=true',
       '-jar', jar,
@@ -955,10 +953,10 @@ async function runHybrid(
 }
 
 // 단일 PDF → 지정 형식 텍스트 추출
-ipcMain.handle('pdf:extractDocument', async (_, filePath: string, format: ExtractFormat) => {
+ipcMain.handle('pdf:extractDocument', async (_, filePath: string, format: ExtractFormat) => usingTool('pdf', async () => {
   const fileExt = filePath.slice(filePath.lastIndexOf('.')).toLowerCase()
   if (!ALLOWED_READ_EXTS.has(fileExt)) return { success: false, error: '허용되지 않는 파일 형식입니다.' }
-  const jar = resolveOpendataJar()
+  const jar = join(requiredTool('pdf'), 'opendataloader-pdf-cli.jar')
   if (!existsSync(jar)) return { success: false, error: `엔진(JAR)을 찾을 수 없습니다: ${jar}` }
   if (!existsSync(filePath)) return { success: false, error: '파일이 존재하지 않습니다.' }
 
@@ -970,7 +968,7 @@ ipcMain.handle('pdf:extractDocument', async (_, filePath: string, format: Extrac
     const safeInput = join(tmpIn, 'doc.pdf')
     copyFileSync(filePath, safeInput)
 
-    await execFileAsync('java', [
+    await execFileAsync(javaBinary(), [
       '-Dfile.encoding=UTF-8',
       '-Dstdout.encoding=UTF-8',
       '-Dstderr.encoding=UTF-8',
@@ -1010,7 +1008,7 @@ ipcMain.handle('pdf:extractDocument', async (_, filePath: string, format: Extrac
     rmSync(tmpIn, { recursive: true, force: true })
     rmSync(tmpOut, { recursive: true, force: true })
   }
-})
+}))
 
 // PDF 텍스트 레이아웃 추출 (좌표 포함) — 생기부 결정적 파싱용.
 // pdfjs를 직접 사용해 kordoc가 일부 PDFium 출력물을 image-based로 오판하는 문제를 우회한다.

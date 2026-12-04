@@ -3,11 +3,11 @@ const fs = require('fs')
 const rcedit = require('rcedit')
 
 const root = path.resolve(__dirname, '..')
-const unpacked = path.join(root, 'release', 'win-unpacked')
-const exe = path.join(unpacked, '웅천고 업무도우미.exe')
-const icon = path.join(root, 'resources', 'icon.ico')
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-const version = packageJson.version
+const unpacked = path.join(root, packageJson.build.directories.output, 'win-unpacked')
+const exe = path.join(unpacked, packageJson.build.productName + '.exe')
+const icon = path.join(root, 'resources', 'icon.ico')
+const version = packageJson.version.replace(/-preview\.(\d+)$/, '.$1')
 const updateConfigPath = path.join(unpacked, 'resources', 'app-update.yml')
 
 async function main() {
@@ -19,7 +19,7 @@ async function main() {
       'provider: github',
       'owner: mathtjungsw',
       'repo: school-webtool-share',
-      'updaterCacheDirName: ungcheon-school-helper-updater',
+      'updaterCacheDirName: ' + packageJson.name + '-updater',
       '',
     ].join('\n'),
     'utf8',
@@ -31,9 +31,9 @@ async function main() {
     'version-string': {
       CompanyName: '웅천고등학교',
       FileDescription: '웅천고 업무도우미',
-      ProductName: '웅천고 업무도우미',
+      ProductName: packageJson.build.productName,
       InternalName: 'UngcheonSchoolHelper',
-      OriginalFilename: '웅천고 업무도우미.exe',
+      OriginalFilename: path.basename(exe),
       LegalCopyright: `Copyright © ${new Date().getFullYear()} 웅천고등학교`,
     },
   })

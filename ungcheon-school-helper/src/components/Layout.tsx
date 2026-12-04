@@ -279,7 +279,8 @@ export default function Layout() {
   }), [])
 
   return (
-    <div className="app-shell h-screen bg-surface-900 flex flex-col overflow-hidden">
+    <div data-active-page={page} className="app-shell h-screen bg-surface-900 flex flex-col overflow-hidden">
+      <OptionalToolPrompt key={page}/>
       <TitleBar
         currentPage={page}
         onNavigate={navigate}
@@ -340,3 +341,4 @@ export default function Layout() {
     </div>
   )
 }
+import { OptionalToolPrompt } from './OptionalTools'

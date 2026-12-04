@@ -47,6 +47,14 @@ declare global {
       printClassVolunteer: (draft: import('./services/volunteerWork').ClassVolunteerCertificateDraft) => Promise<boolean>
       storeGeneratedVolunteerHwp: (name: string, bytes: number[]) => Promise<import('./services/volunteerWork').StoredVolunteerHwp>
       storeGeneratedVolunteerForms: (title: string, forms: import('./services/volunteerWork').ParsedVolunteerForm[]) => Promise<import('./services/volunteerWork').StoredVolunteerHwp>
+      optionalTools: {
+        chooseJava: () => Promise<boolean>
+        list: () => Promise<import('./config/optionalTools').ToolStatus[]>
+        install: (id: import('./config/optionalTools').ToolId) => Promise<void>
+        remove: (id: import('./config/optionalTools').ToolId) => Promise<void>
+        cancel: (id: import('./config/optionalTools').ToolId) => Promise<void>
+        onChange: (callback: () => void) => () => void
+      }
       importVolunteerHwp: (filePath: string, allowDuplicate?: boolean) => Promise<import('./services/volunteerWork').StoredVolunteerHwp>
       listVolunteerHwp: () => Promise<import('./services/volunteerWork').StoredVolunteerHwp[]>
       parseVolunteerHwp: (id: string) => Promise<import('./services/volunteerWork').ParsedVolunteerForm[]>

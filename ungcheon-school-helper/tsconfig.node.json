@@ -21,6 +21,7 @@
     "src/data/recommendedBookEditions.json",
     "electron.vite.config.ts",
     "src/services/widgetSettings.ts",
+    "src/config/optionalTools.ts",
     "src/features/private/domain.ts",
     "src/features/private/curriculum2022.ts"
   ]

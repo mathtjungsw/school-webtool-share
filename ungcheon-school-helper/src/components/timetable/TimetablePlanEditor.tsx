@@ -23,7 +23,7 @@ export default function TimetablePlanEditor({
   onApply,
 }: {
   draft: TimetablePlanDraft
-  timetable: SchoolTimetable
+  timetable: SchoolTimetable | null
   onChange: (draft: TimetablePlanDraft) => void
   onPrint: () => void
   onSaveHwp: () => void
@@ -140,15 +140,15 @@ export default function TimetablePlanEditor({
                     <td className="p-1"><SlotEditor slotIndex={entry.originalSlotIndex} onChange={slot => updateEntry(entry.id, { originalSlotIndex: slot })} /></td>
                     <EditCell value={entry.originalClass} onChange={value => updateEntry(entry.id, { originalClass: value })} />
                     <EditCell value={entry.originalSubject} onChange={value => updateEntry(entry.id, { originalSubject: value })} />
-                    <EditCell value={entry.originalTeacher} onChange={value => updateEntry(entry.id, { originalTeacher: value })} list={timetable.teachers.map(teacher => teacher.name)} />
+                    <EditCell value={entry.originalTeacher} onChange={value => updateEntry(entry.id, { originalTeacher: value })} list={(timetable?.teachers ?? []).map(teacher => teacher.name)} />
                     <td className="p-1"><input type="date" className="input-field !py-1.5 !px-1.5 w-full min-w-0" value={entry.replacementDate} onChange={event => updateEntry(entry.id, { replacementDate: event.target.value })} /></td>
                     <td className="p-1"><SlotEditor slotIndex={entry.replacementSlotIndex} onChange={slot => updateEntry(entry.id, { replacementSlotIndex: slot })} /></td>
                     <EditCell value={entry.replacementClass} onChange={value => updateEntry(entry.id, { replacementClass: value })} />
                     <EditCell value={entry.replacementSubject} onChange={value => updateEntry(entry.id, { replacementSubject: value })} />
-                    <EditCell value={entry.replacementTeacher} onChange={value => updateEntry(entry.id, { replacementTeacher: value })} list={timetable.teachers.map(teacher => teacher.name)} />
+                    <EditCell value={entry.replacementTeacher} onChange={value => updateEntry(entry.id, { replacementTeacher: value })} list={(timetable?.teachers ?? []).map(teacher => teacher.name)} />
                     <EditCell value={entry.note} onChange={value => updateEntry(entry.id, { note: value })} />
                     <td className="p-1"><div className="flex items-center justify-center gap-1 whitespace-nowrap">
-                      {entry.kind !== 'change' && <button type="button" className="btn-ghost !px-2 !py-1.5 text-cyan-300" onClick={() => onApply?.(entry)} title="상대 교사에게 반영 요청"><Send size={12} />승인 요청</button>}
+                      {entry.kind !== 'change' && onApply && <button type="button" className="btn-ghost !px-2 !py-1.5 text-cyan-300" onClick={() => onApply?.(entry)} title="상대 교사에게 반영 요청"><Send size={12} />승인 요청</button>}
                       <button type="button" className="btn-ghost !px-2 !py-1.5 text-rose-400" onClick={() => removeEntry(entry.id)} aria-label="항목 삭제"><Trash2 size={12} />삭제</button>
                     </div></td>
                   </tr>

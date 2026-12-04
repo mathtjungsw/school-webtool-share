@@ -17,13 +17,10 @@ import { effectivePulledLessons, findStudentTimetableOverride, type DailyTimetab
 import { schoolTimetableSlotIndex, type SchoolTimetable } from '../services/schoolTimetable'
 import { applyHelpClassLocation } from '../services/helpClassSchedule'
 import {
-  buildStudentLocationResultWorkbookBytes,
-  buildStudentLocationTemplateWorkbookBytes,
   buildStudentSpecificLocationRows,
-  parseStudentLocationInputWorkbook,
   type StudentLocationInputRow,
   type StudentSpecificLocationRow,
-} from '../services/studentSpecificLocator'
+} from '../services/studentLocationQuery'
 import { escapePrintHtml, printDocument } from '../services/printing'
 
 const DAY_NAMES: Array<StudentTimetableDay | ''> = ['', '월', '화', '수', '목', '금', '']
@@ -228,6 +225,7 @@ export default function StudentLocatorPage() {
     if (!file) return
     setBatchMessage('')
     try {
+      const { parseStudentLocationInputWorkbook } = await import('../services/studentLocationWorkbook')
       const rows = parseStudentLocationInputWorkbook(await file.arrayBuffer())
       setBatchInputs(rows); setBatchFileName(file.name); setBatchRows([])
       setBatchMessage(`${rows.length}개 입력 행을 불러왔습니다. 날짜와 교시를 확인한 뒤 조회해 주세요.`)
@@ -237,6 +235,7 @@ export default function StudentLocatorPage() {
   }
 
   const downloadBatchTemplate = async () => {
+    const { buildStudentLocationTemplateWorkbookBytes } = await import('../services/studentLocationWorkbook')
     const saved = await window.electron?.saveFileDialog('학생_특정시간_위치찾기_입력양식.xlsx', buildStudentLocationTemplateWorkbookBytes())
     setBatchMessage(saved ? '입력 양식을 저장했습니다.' : '입력 양식 저장을 취소했습니다.')
   }
@@ -254,6 +253,7 @@ export default function StudentLocatorPage() {
   const exportBatchRows = async () => {
     if (!batchRows.length) return
     const name = `학생_특정시간_위치_${batchDate}_${batchPeriods.join('-')}교시.xlsx`
+    const { buildStudentLocationResultWorkbookBytes } = await import('../services/studentLocationWorkbook')
     const saved = await window.electron?.saveFileDialog(name, buildStudentLocationResultWorkbookBytes(filteredBatchRows, batchDate, batchPeriods))
     setBatchMessage(saved ? '화면에 보이는 결과를 Excel로 저장했습니다.' : 'Excel 저장을 취소했습니다.')
   }

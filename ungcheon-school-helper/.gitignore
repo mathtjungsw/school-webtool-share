@@ -12,4 +12,5 @@ src/**/*.d.ts
 .clasp.json
 .DS_Store
 release-preview*/
+release-optional/
 resources/schedules/

@@ -397,7 +397,7 @@ export default function TimetableSwapPage() {
         </div>
       )}
 
-      {!loading && !timetable && (
+      {viewMode !== 'plan' && !loading && !timetable && (
         <div className="card p-10 text-center">
           <Users size={34} className="mx-auto text-slate-600 mb-3" />
           <h2 className="font-semibold text-white">등록된 교사 시간표가 없습니다</h2>
@@ -409,17 +409,17 @@ export default function TimetableSwapPage() {
 
       {viewMode === 'daily_overrides' && isAdmin ? (
         <TimetableOverrideManager adminPassword={adminPassword} updatedBy={loggedInTeacherName.trim() || '관리자'} onChanged={async () => { setTimetableOverrides(await getTimetableOverrides(false, true)) }} />
-      ) : timetable && teacher && (viewMode === 'plan' ? (<>
+      ) : viewMode === 'plan' ? (planLoaded ? (<>
         <TimetablePlanEditor
           draft={planDraft}
           timetable={timetable}
           onChange={setPlanDraft}
           onPrint={() => printTimetablePlan(planDraft)}
           onSaveHwp={saveHwp}
-          onApply={requestApplication}
+          onApply={timetable && teacher ? requestApplication : undefined}
         />
         <ChangeRequestHistory items={changeRequests} teacherName={config.teacherName?.trim() ?? ''} onChanged={loadChangeRequests} />
-      </>) : viewMode === 'teacher_schedule' ? (
+      </>) : <p>계획서 초안을 여는 중입니다…</p>) : timetable && teacher && (viewMode === 'teacher_schedule' ? (
         <TeacherTimetableWorkspace mode="teacher" timetable={rawTimetable!} currentTeacherName={loggedInTeacherName.trim()} configured={configured} staffRoster={staffRoster} overrides={timetableOverrides} />
       ) : viewMode === 'manager_schedule' ? (
         <TeacherTimetableWorkspace mode="manager" timetable={rawTimetable!} currentTeacherName={loggedInTeacherName.trim()} configured={configured} staffRoster={staffRoster} overrides={timetableOverrides} />
