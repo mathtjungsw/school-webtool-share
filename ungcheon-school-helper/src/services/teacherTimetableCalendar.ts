@@ -1,8 +1,10 @@
 import { addDays, endOfWeek, format, parseISO, startOfMonth, startOfWeek } from 'date-fns'
 import type { PulledLesson } from './pulledLessons'
 import { getTimetableDayIndex, getSpecialTimetableDay, isCancelledGradePeriod } from './specialTimetableDays'
-import { PERIODS_PER_DAY, type SchoolTimetable } from './schoolTimetable'
-import { isTimetableChangeAppliedForTeacher, type TimetableChangeRequest } from './timetableChanges'
+import type { SchoolTimetable } from './schoolTimetable'
+import { PERIODS_PER_DAY } from './timetableGrid'
+import type { TimetableChangeRequest } from './timetableChanges'
+import { isTimetableChangeAppliedForTeacher } from './timetableChangeStatus'
 import { applyDailyTimetableOverridesToTeacher, effectivePulledLessons, type DailyTimetableOverride } from './timetableOverrides'
 
 export const SECOND_SEMESTER_START = '2026-08-11'
@@ -32,7 +34,7 @@ const SCHOOL_EVENT_BADGES: Record<string, string[]> = {
   '2026-10-21': ['수업 공개의 날'],
   '2026-10-22': ['창업체험교육(1·2학년)'],
   '2026-10-23': ['지역 둘레길 체험(1·2학년)'],
-  '2026-12-24': ['곰내제'],
+  '2026-12-22': ['1·2학년 곰내제'],
   '2026-12-28': ['겨울방학식'],
   '2027-02-03': ['개학'],
   '2027-02-05': ['종업식·졸업식'],
@@ -159,13 +161,31 @@ export function buildCompositeTeacherDay(
   for (let period = 1; period <= PERIODS_PER_DAY; period++) {
     const value = overrideValues[period - 1] ?? ''
     const originalValue = baseValues[period - 1] ?? ''
-    lessons[period - 1] = value === originalValue
+    const datedCell = teacher.datedSlots?.[date]?.[period - 1]
+    const datedLabel = Array.isArray(datedCell) ? datedCell[1] : undefined
+    lessons[period - 1] = teacher.datedSlots?.[date]
+      ? { period, value, source: 'override', badge: datedLabel || '임시시간표', originalValue }
+      : value === originalValue
       ? { period, value, source: 'base', badge: '', originalValue: '' }
       : { period, value, source: 'override', badge: '일일 예외', originalValue }
   }
 
+  const dayPulled = teacher.datedSlots?.[date] ? [] : effectivePulledLessons(pulledLessons, overrides)
+  dayPulled.filter(item => sameTeacher(item.teacherName, teacherName)).forEach(item => {
+    if (item.originalDate === date && item.originalSlot) {
+      const matched = item.originalSlot.match(/[월화수목금](\d+)/)
+      if (matched) clearLesson(lessons, Number(matched[1]), 'pulled', '당김 이동')
+    }
+    if (item.date !== date) return
+    const value = lessonValue(item.classLabel, item.subject)
+    if (!setLesson(lessons, item.period, value, 'pulled', '당김수업')) {
+      outOfRangeLessons.push({ period: item.period, value, source: 'pulled', badge: '운영 범위 밖', originalValue: '', warning: `${item.period}교시` })
+    }
+  })
+
   changes
     .filter(item => isTimetableChangeAppliedForTeacher(item, teacherName))
+    .sort((a,b) => (a.respondedAt || a.createdAt || '').localeCompare(b.respondedAt || b.createdAt || '') || a.id.localeCompare(b.id))
     .forEach(item => {
       const originalPeriod = item.originalSlotIndex % PERIODS_PER_DAY + 1
       const replacementPeriod = item.replacementSlotIndex % PERIODS_PER_DAY + 1
@@ -187,18 +207,6 @@ export function buildCompositeTeacherDay(
         }
       }
     })
-
-  effectivePulledLessons(pulledLessons, overrides).filter(item => sameTeacher(item.teacherName, teacherName)).forEach(item => {
-    if (item.originalDate === date && item.originalSlot) {
-      const matched = item.originalSlot.match(/[월화수목금](\d+)/)
-      if (matched) clearLesson(lessons, Number(matched[1]), 'pulled', '당김 이동')
-    }
-    if (item.date !== date) return
-    const value = lessonValue(item.classLabel, item.subject)
-    if (!setLesson(lessons, item.period, value, 'pulled', '당김수업')) {
-      outOfRangeLessons.push({ period: item.period, value, source: 'pulled', badge: '운영 범위 밖', originalValue: '', warning: `${item.period}교시` })
-    }
-  })
 
   return {
     date, rule,

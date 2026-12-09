@@ -91,7 +91,7 @@ function attendanceBuildScope_(date, period, data) {
     const teacherId = clean_(member.id, 128);
     if (!teacher || !teacherId) return;
     sourceGroups.forEach(function(bucket) {
-      const context = mobileAttendanceContext_(teacher, date, period, data.overrides, data.changes, data.pulled, bucket.source);
+      const context = mobileAttendanceContext_(teacher, date, period, data.overrides, data.changes, data.pulled, bucket.source, data.timetable);
       if (!context || context.review) return;
       const day = ['월','화','수','목','금'][mobileTimetableDayIndex_(context.date)];
       const expected = day && mobileAttendanceLessonAt_(data.timetable, context.teacherName, context.date, context.period);
@@ -180,12 +180,13 @@ function attendanceScope_(date, period, staff, viewer, loadData) {
 
 function attendanceScopeData_(date, staff, viewer) {
   const roster = mobileSchoolData_('studentRoster', getStudentRoster_);
-  const timetable = mobileSchoolData_('timetable', getTimetable_);
+  let timetable = mobileSchoolData_('timetable', getTimetable_);
+  if (typeof readDatedSchoolPlan_==='function' && DATED_PLAN_DATES_.includes(date)) timetable = attachDatedTeacherPlans_(timetable, readDatedSchoolPlan_());
   const personal = mobileSchoolData_('studentTimetable', getStudentTimetable_);
   if (!Array.isArray(roster && roster.students) || !Array.isArray(timetable && timetable.teachers)) throw Error('학교 명렬과 시간표를 확인해 주세요.');
   return {
     staff: staff, roster: roster.students, personal: Array.isArray(personal && personal.students) ? personal.students : [], timetable: timetable, pulled: timetable.pulledLessons || [],
     changes: listTimetableChanges_({ viewerName: viewer, includeSchool: true, fromDate: date, toDate: date }),
-    overrides: listTimetableOverrides_({ includeInactive: false }).filter(function(item) { return item.date === date || item.sourceDate === date; })
+    overrides: (typeof readSchoolScheduleOverrides_ === 'function' ? readSchoolScheduleOverrides_({},date,date) : listTimetableOverrides_({ includeInactive:false })).filter(function(item) { return item.date === date || item.sourceDate === date; })
   };
 }

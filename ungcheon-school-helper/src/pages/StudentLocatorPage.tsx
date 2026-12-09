@@ -8,7 +8,7 @@ import { STUDENT_TIMETABLE_DAYS, type PersonalTimetable, type SharedStudentTimet
 import type { SharedStudentRoster, StudentRosterEntry } from '../services/rosterAttendance'
 import { UNGCHEON_PERIOD_PLAN } from '../services/ungcheonSchedule'
 import { listTimetableChanges, type TimetableChangeRequest } from '../services/timetableChanges'
-import { applyStudentLessonOverride } from '../services/effectiveTimetable'
+import { applyStudentLessonOverride, temporaryStudentLesson } from '../services/effectiveTimetable'
 import { useAppStore } from '../stores/appStore'
 import { getSpecialTimetableDay, getTimetableDayIndex, localDateKey, isCancelledGradePeriod } from '../services/specialTimetableDays'
 import { canonicalStudentId, studentIdsMatch } from '../services/studentId'
@@ -174,7 +174,7 @@ export default function StudentLocatorPage() {
     const sourceDay = sourceDayIndex >= 0 ? STUDENT_TIMETABLE_DAYS[sourceDayIndex] : day
     const sourcePeriod = dailyOverride?.action === 'copy' ? dailyOverride.sourcePeriod : periodNumber
     const personalSlot = dailyOverride?.action === 'clear' ? undefined : selected.slots[`${sourceDay}${sourcePeriod}`]
-    const neisSlot = sharedNeis?.timetables.find(item =>
+    const neisSlot = dailyOverride?.action==='clear' ? undefined : sharedNeis?.timetables.find(item =>
       item.date === sourceDate.replace(/-/g, '') &&
       String(Number(item.grade)) === String(Number(selected.student.grade)) &&
       String(Number(item.classNm)) === String(Number(selected.student.className)) &&
@@ -189,10 +189,11 @@ export default function StudentLocatorPage() {
       raw: '',
       selectedCourse: false,
     } : personalSlot
-    const slotIndex = schoolTimetableSlotIndex(sourceDayIndex, sourcePeriod)
+    const slotIndex = schoolTimetableSlotIndex(clock.getDay()-1, periodNumber)
+    const planned = temporaryStudentLesson(baseSlot,schoolTimetable,dateKey,periodNumber,selected.student.classLabel)
     const effectiveSlot = slotIndex >= 0
-      ? applyStudentLessonOverride(baseSlot, selected.student.classLabel, dateKey, slotIndex, changes)
-      : baseSlot
+      ? applyStudentLessonOverride(planned, selected.student.classLabel, dateKey, slotIndex, changes)
+      : planned
     const pulled = effectivePulledLessons(PULLED_LESSONS_2026, timetableOverrides).find(item => item.date === dateKey && item.period === periodNumber && item.classLabel.replace(/\D/g, '') === selected.student.classLabel.replace(/\D/g, ''))
     const resolved = pulled ? { day, period: periodNumber, subject: pulled.subject, teacher: pulled.teacherName, classroom: '', raw: pulled.subject, selectedCourse: false } : effectiveSlot
     return applyHelpClassLocation(resolved, selected.student, day, periodNumber)

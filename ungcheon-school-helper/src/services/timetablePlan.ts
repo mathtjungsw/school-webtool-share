@@ -1,5 +1,7 @@
 import type { SchoolTimetable, SchoolTimetableSlot, TeacherTimetable } from './schoolTimetable'
 import { PERIODS_PER_DAY, TIMETABLE_DAYS } from './schoolTimetable'
+import { parseLessonCell } from './timetableGrid'
+export { parseLessonCell } from './timetableGrid'
 import type { StaffMember } from './rosterAttendance'
 
 export type TimetablePlanKind = 'exchange' | 'substitution' | 'change'
@@ -94,18 +96,6 @@ export async function saveTimetablePlanDraft(draft: TimetablePlanDraft): Promise
   await window.electron?.configSet(TIMETABLE_PLAN_STORE_KEY, draft)
 }
 
-export function parseLessonCell(value: string): LessonCell {
-  const lines = value.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-  const rawClass = lines[0] ?? ''
-  const numericClass = rawClass.match(/^([1-3])0?(\d{1,2})$/)
-  const className = numericClass
-    ? `${numericClass[1]}-${Number(numericClass[2])}`
-    : rawClass
-  return {
-    className,
-    subject: lines.slice(1).join(' · '),
-  }
-}
 
 export function findSubstitutionCandidates(
   timetable: SchoolTimetable,
@@ -213,14 +203,17 @@ export function simulateExchange(
   selectedSlotIndex: number,
   partnerTeacherIndex: number,
   partnerSlotIndex: number,
+  otherWeek?: SchoolTimetable,
+  showDepartureWeek = false,
 ): TeacherScheduleSimulation {
-  const partner = timetable.teachers[partnerTeacherIndex]
+  const partner = (showDepartureWeek && otherWeek ? otherWeek : timetable).teachers[partnerTeacherIndex]
   const before = cloneSlots(partner.slots)
   const after = cloneSlots(partner.slots)
-  const movingLesson = partner.slots[partnerSlotIndex]
-  after[partnerSlotIndex] = { value: '', locked: false }
-  after[selectedSlotIndex] = { ...movingLesson }
-  return simulation(before, after, [partnerSlotIndex, selectedSlotIndex])
+  const movingLesson = (otherWeek ?? timetable).teachers[partnerTeacherIndex].slots[partnerSlotIndex]
+  const changed: number[] = []
+  if (!otherWeek || showDepartureWeek) { after[partnerSlotIndex] = { value: '', locked: false }; changed.push(partnerSlotIndex) }
+  if (!otherWeek || !showDepartureWeek) { after[selectedSlotIndex] = { ...movingLesson }; changed.push(selectedSlotIndex) }
+  return simulation(before, after, changed)
 }
 
 export function simulateSubstitution(
@@ -244,9 +237,10 @@ export function buildPlanEntry(
   selectedSlotIndex: number,
   partnerTeacherIndex: number,
   partnerSlotIndex = selectedSlotIndex,
+  dated?: { originalDate: string; replacementDate: string; partnerTable: SchoolTimetable },
 ): TimetablePlanEntry {
   const originalTeacher = timetable.teachers[selectedTeacherIndex]
-  const partnerTeacher = timetable.teachers[partnerTeacherIndex]
+  const partnerTeacher = (dated?.partnerTable ?? timetable).teachers[partnerTeacherIndex]
   const originalLesson = parseLessonCell(originalTeacher.slots[selectedSlotIndex].value)
   const partnerLesson = kind === 'exchange'
     ? parseLessonCell(partnerTeacher.slots[partnerSlotIndex].value)
@@ -258,8 +252,8 @@ export function buildPlanEntry(
     kind,
     originalSlotIndex: selectedSlotIndex,
     replacementSlotIndex: partnerSlotIndex,
-    originalDate: dateForSlot(weekMonday, selectedSlotIndex),
-    replacementDate: dateForSlot(weekMonday, kind === 'exchange' ? partnerSlotIndex : selectedSlotIndex),
+    originalDate: dated?.originalDate ?? dateForSlot(weekMonday, selectedSlotIndex),
+    replacementDate: dated?.replacementDate ?? dateForSlot(weekMonday, kind === 'exchange' ? partnerSlotIndex : selectedSlotIndex),
     originalTeacher: originalTeacher.name,
     replacementTeacher: partnerTeacher.name,
     originalClass: originalLesson.className,

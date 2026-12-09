@@ -1,5 +1,5 @@
 import { PULLED_LESSONS_2026 } from '../data/pulledLessons2026'
-import { applyStudentLessonOverride, normalizeClassCode } from './effectiveTimetable'
+import { applyStudentLessonOverride, normalizeClassCode, temporaryStudentLesson } from './effectiveTimetable'
 import { applyHelpClassLocation } from './helpClassSchedule'
 import type { SharedStudentRoster, StudentRosterEntry } from './rosterAttendance'
 import type { SchoolTimetable } from './schoolTimetable'
@@ -183,9 +183,11 @@ function locateStudent(entry: StudentDirectoryEntry, date: string, period: numbe
   } : personal
   const slotIndex = schoolTimetableSlotIndex(sourceRule.sourceDayIndex, sourcePeriod)
   slot = refineTeacher(slot, `${entry.roster.grade}-${Number(entry.roster.className)}`, slotIndex, school)
+  slot = temporaryStudentLesson(slot,school,date,period,entry.roster.grade+'-'+Number(entry.roster.className))
+  const actualSlot = schoolTimetableSlotIndex(new Date(date+'T12:00:00').getDay()-1,period)
   const before = slot ? `${slot.subject}|${slot.teacher}|${slot.classroom}` : ''
-  const unconfirmed = matchingUnconfirmedChange(changes, `${entry.roster.grade}-${Number(entry.roster.className)}`, date, slotIndex)
-  slot = applyStudentLessonOverride(slot, `${entry.roster.grade}-${Number(entry.roster.className)}`, date, slotIndex, changes)
+  const unconfirmed = matchingUnconfirmedChange(changes, `${entry.roster.grade}-${Number(entry.roster.className)}`, date, actualSlot)
+  slot = applyStudentLessonOverride(slot, `${entry.roster.grade}-${Number(entry.roster.className)}`, date, actualSlot, changes)
   let source = baseSource
   let state: StudentLocationScheduleState = 'normal'
   let label = '기본 시간표'

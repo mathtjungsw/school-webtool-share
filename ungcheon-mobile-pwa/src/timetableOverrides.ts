@@ -14,8 +14,9 @@ function matches(value: string, rule: DailyTimetableOverride) {
 }
 
 export function applyTeacherOverrides(teacher: TeacherTimetable, date: string, base: string[], overrides: DailyTimetableOverride[]) {
-  const lessons = [...base]
-  overrides.filter(rule => rule.active && rule.date === date && rule.action !== 'move_pulled')
+  const day = teacher.datedSlots?.[date]
+  const lessons = day ? base.map((_, i) => { const cell = day[i]; return Array.isArray(cell) ? cell[0] : cell ?? '' }) : [...base]
+  overrides.filter(rule => rule.active && rule.date === date && rule.action !== 'move_pulled' && !(day && rule.id.startsWith('dated-plan/')))
     .sort((a, b) => Number(Boolean(a.targetClass)) - Number(Boolean(b.targetClass)) || Number(Boolean(a.targetGrade)) - Number(Boolean(b.targetGrade)) || a.updatedAt.localeCompare(b.updatedAt))
     .forEach(rule => {
       const index = rule.targetPeriod - 1

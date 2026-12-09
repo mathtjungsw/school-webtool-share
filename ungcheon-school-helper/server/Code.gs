@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 89;
+const MOBILE_SERVICE_VERSION = 90;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,7 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v90',title:'날짜별 수업 교환과 12월 임시시간표',body:'내 수업 주와 상대 수업 주를 따로 선택합니다. 학교 임시시간표와 승인된 변경을 반영해 교환 가능 여부를 확인합니다.',date:'2026-12-09'},
   {key:'server-v89',title:'공용 서버 · PC 선택 설치 안내',body:'업무도우미 알림에서 새 PC 버전의 선택 기능과 교환·보강 초안 편집 방법을 안내합니다.',date:'2026-12-04'},
   {key:'v1.1.54',title:'PC v1.1.54 · 필요한 판독 기능만 설치',body:'봉사활동 스캔 판독과 PDF 정밀 추출을 필요할 때 이 PC에 설치합니다. 환경설정에서 미리 받을 수도 있습니다. 로그인 후 교환·보강 계획서 초안은 시간표를 기다리는 동안에도 편집할 수 있습니다. NEIS 인사기록 PDF 분석을 마칠 때 발생하던 오류도 수정했습니다.',date:'2026-12-04'},
   {key:'server-v88',title:'공용 서버 · 실험실 이전 테스트 안내',body:'PC 실험실 세 메뉴에서 기존 서비스와 이전 테스트 화면을 선택할 수 있습니다.',date:'2026-11-27'},
@@ -3640,7 +3641,7 @@ function mobileAttendanceNumber_(value) {
 function mobileAttendanceSourceSlot_(date, period, timetableOverrides, grade, classNo) {
   grade = String(grade || '3');
   if (mobileCancelledGradePeriod_(date, grade, period)) return null;
-  const overrides = Array.isArray(timetableOverrides) ? timetableOverrides : listTimetableOverrides_({ includeInactive: false });
+  const overrides = Array.isArray(timetableOverrides) ? timetableOverrides : (typeof readSchoolScheduleOverrides_ === 'function' ? readSchoolScheduleOverrides_({}, date, date) : listTimetableOverrides_({ includeInactive:false }));
   const applicable = overrides.filter(function(item) {
     return item.active && item.date === date && Number(item.targetPeriod) === Number(period) &&
       (!item.targetGrade || String(item.targetGrade) === grade) &&
@@ -3683,9 +3684,10 @@ function mobileAttendanceSheetSnapshot_(expectedDate) {
   return { sourceDate: sourceDate, classes: classes };
 }
 
-function mobileAttendanceContext_(viewerName, date, period, timetableOverrides, timetableChanges, pulledLessons, plannedSlot) {
+function mobileAttendanceContext_(viewerName, date, period, timetableOverrides, timetableChanges, pulledLessons, plannedSlot, loadedTable) {
   if (!plannedSlot && mobileCancelledGradePeriod_(date, '3', period)) return null;
-  const pulled = (Array.isArray(pulledLessons) ? pulledLessons : []).find(function(item) {
+  const hasPrivateDay = typeof datedAttendanceSource_ === 'function' && DATED_PLAN_DATES_.includes(date);
+  const pulled = !hasPrivateDay && (Array.isArray(pulledLessons) ? pulledLessons : []).find(function(item) {
     // 클라이언트가 보내는 최소 색인은 로그인 교사 본인의 원수업 이동만 허용합니다.
     return clean_(item.teacherName, 30) === viewerName && clean_(item.originalTeacherName, 30) === viewerName && clean_(item.date, 10) === date && Number(item.period) === Number(period);
   });
@@ -3719,13 +3721,17 @@ function mobileAttendanceContext_(viewerName, date, period, timetableOverrides, 
     }
   }
   // 이동형 당김수업의 원래 칸에는 출결 버튼을 남기지 않습니다.
-  const movedOriginal = (Array.isArray(pulledLessons) ? pulledLessons : []).some(function(item) {
+  const movedOriginal = !hasPrivateDay && (Array.isArray(pulledLessons) ? pulledLessons : []).some(function(item) {
     const matched = clean_(item.originalSlot, 20).match(/[월화수목금](\d+)/);
     return clean_(item.originalTeacherName || item.teacherName, 30) === viewerName && clean_(item.originalDate, 10) === date && matched && Number(matched[1]) === Number(period) && (clean_(item.date, 10) !== date || Number(item.period) !== Number(period));
   });
   if (movedOriginal) return null;
   const sourceSlot = plannedSlot || mobileAttendanceSourceSlot_(date, period, timetableOverrides);
   if (!sourceSlot) return null;
+  if (hasPrivateDay && !(timetableOverrides || []).some(o=>o.date===date && Number(o.targetPeriod)===Number(period) && !String(o.id).startsWith('dated-plan/') && !String(o.id).includes('morning'))) {
+    const table = loadedTable || attachDatedTeacherPlans_(mobileSchoolData_('timetable',getTimetable_),readDatedSchoolPlan_());
+    return table ? datedAttendanceSource_(table,viewerName,date,period,sourceSlot) : null;
+  }
   return { date: sourceSlot.date, period: sourceSlot.period, teacherName: viewerName, changeType: sourceSlot.date !== date || Number(sourceSlot.period) !== Number(period) ? 'override' : '', originalLabel: '' };
 }
 
@@ -3917,7 +3923,7 @@ function getWidgetAttendanceSummaries_(body) {
     if (change.status === 'cancelled' || change.status === 'rejected') return false;
     return change.status === 'approved' || Boolean(change.requesterAppliedAt && change.requesterName === viewerName);
   });
-  const timetableOverrides = listTimetableOverrides_({ includeInactive: false }).filter(function(item) {
+  const timetableOverrides = (typeof readSchoolScheduleOverrides_ === 'function' ? readSchoolScheduleOverrides_({}, date, date) : listTimetableOverrides_({ includeInactive:false })).filter(function(item) {
     return item.date === date || item.sourceDate === date;
   });
   const result = {
@@ -3947,7 +3953,7 @@ function getMobileAttendanceRoster_(body) {
     if (change.status === 'cancelled' || change.status === 'rejected') return false;
     return change.status === 'approved' || Boolean(change.requesterAppliedAt && change.requesterName === viewerName);
   });
-  const timetableOverrides = listTimetableOverrides_({ includeInactive: false }).filter(function(item) {
+  const timetableOverrides = (typeof readSchoolScheduleOverrides_ === 'function' ? readSchoolScheduleOverrides_({}, date, date) : listTimetableOverrides_({ includeInactive:false })).filter(function(item) {
     return item.date === date || item.sourceDate === date;
   });
   const snapshot = mobileAttendanceSheetSnapshot_(date);
@@ -4101,7 +4107,7 @@ function mobileSingleResource_(body) {
   const items=mobileLoadSource_(status,resource,[],function(){
     if(resource==='meals') return mobileSharedMealsInRange_(date,date);
     const changes=listTimetableChanges_({viewerName:name,fromDate:date,toDate:date,includeSchool:false}).filter(function(x){return x.status==='approved'||(x.requesterAppliedAt&&x.requesterName===name && x.status!=='cancelled'&&x.status!=='rejected');});
-    return mobileAttendanceSummaries_(name,date,date,listTimetableOverrides_({includeInactive:false}),changes,mobileViewerPulled_(name)).map(mobileAttendanceCounts_);
+    return mobileAttendanceSummaries_(name,date,date,typeof readSchoolScheduleOverrides_==='function'?readSchoolScheduleOverrides_({},date,date):listTimetableOverrides_({includeInactive:false}),changes,mobileViewerPulled_(name)).map(mobileAttendanceCounts_);
   });
   return {items:items,status:status[resource]};
 }
@@ -4149,9 +4155,17 @@ function getMobileScheduleBundle_(body) {
   const seen = {};
   let timetableUpdatedAt = '';
   const teacherTimetable = mobileLoadSource_(sourceStatus, 'timetable', null, function() {
-    const schoolTimetable = mobileSchoolData_('timetable',getTimetable_);
+    let schoolTimetable = mobileSchoolData_('timetable',getTimetable_);
+    if (schoolTimetable && typeof readDatedSchoolPlan_ === 'function' && DATED_PLAN_DATES_.some(date => date >= fromDate && date <= toDate)) {
+      schoolTimetable = attachDatedTeacherPlans_(schoolTimetable, readDatedSchoolPlan_());
+    }
     timetableUpdatedAt = schoolTimetable && iso_(schoolTimetable.uploadedAt) || '';
     const teacher = schoolTimetable && schoolTimetable.teachers.find(function(teacher) { return String(teacher.name || '').trim() === viewerName; }) || null;
+    if (teacher && teacher.datedSlots) {
+      const withinRange = entries => Object.fromEntries(Object.entries(entries).filter(([date]) => date>=fromDate && date<=toDate));
+      teacher.datedSlots = withinRange(teacher.datedSlots);
+      teacher.datedPlanDays = withinRange(teacher.datedPlanDays);
+    }
     if (teacher) teacher.pulledLessons = (schoolTimetable.pulledLessons || []).filter(function(lesson){return lesson.teacherName === viewerName;});
     return teacher;
   });
@@ -4166,7 +4180,7 @@ function getMobileScheduleBundle_(body) {
     }));
   });
   const timetableOverrides = mobileLoadSource_(sourceStatus, 'overrides', [], function() {
-    return listTimetableOverrides_({ includeInactive: false }).filter(function(item) {
+    return (typeof readSchoolScheduleOverrides_ === 'function' ? readSchoolScheduleOverrides_({}, fromDate, toDate) : listTimetableOverrides_({ includeInactive:false })).filter(function(item) {
       return item.date >= fromDate && item.date <= toDate || item.sourceDate >= fromDate && item.sourceDate <= toDate;
     }).concat(mobileMorningOnlyOverrides_(fromDate, toDate));
   });

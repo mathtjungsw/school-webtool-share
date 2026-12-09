@@ -45,9 +45,10 @@ export function applyDailyTimetableOverridesToTeacher(
   baseLessons: string[],
   overrides: DailyTimetableOverride[],
 ) {
-  const lessons = [...baseLessons]
+  const day = teacher.datedSlots?.[date]
+  const lessons = day ? baseLessons.map((_, i) => { const cell = day[i]; return Array.isArray(cell) ? cell[0] : cell ?? '' }) : [...baseLessons]
   const rules = activeTimetableOverrides(overrides, date)
-    .filter(item => item.action !== 'move_pulled' && item.targetPeriod >= 1 && item.targetPeriod <= 7)
+    .filter(item => !(day && item.id.startsWith('dated-plan/')) && item.action !== 'move_pulled' && item.targetPeriod >= 1 && item.targetPeriod <= 7)
     .sort((a, b) => Number(Boolean(a.targetClass)) - Number(Boolean(b.targetClass)) || Number(Boolean(a.targetGrade)) - Number(Boolean(b.targetGrade)) || a.updatedAt.localeCompare(b.updatedAt))
   rules.forEach(rule => {
     const targetIndex = rule.targetPeriod - 1

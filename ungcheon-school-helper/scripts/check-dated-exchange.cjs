@@ -1,0 +1,109 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const { buildSync } = require('esbuild')
+const context = { Date, console, mobileTimetableDayIndex_: date => new Date(date+'T12:00:00').getDay()-1 }
+const source = buildSync({ entryPoints:['src/services/datedExchange.ts'], bundle:true, platform:'node', write:false, format:'iife', globalName:'ui' }).outputFiles[0].text
+vm.runInNewContext(source,context)
+vm.runInNewContext(fs.readFileSync('server/DatedExchangeEngine.gs','utf8'),context)
+vm.runInNewContext(fs.readFileSync('server/DatedSchoolPlan.gs','utf8'),context)
+const { buildExchangeWeek, exchangeBlockReason, exchangeCandidates } = context.ui
+const validate = context.DatedExchangeEngine.validateExchangeEntry
+const table = {teachers:['가','나','다'].map(name=>({name,slots:Array.from({length:35},()=>({value:'',locked:false}))}))}
+table.teachers[0].slots[0].value='101\n국어'
+table.teachers[1].slots[8].value='1-1\n수학'
+table.teachers[2].slots[16].value='101\n과학'
+const entry = { originalTeacher:'가', replacementTeacher:'나', kind:'exchange', originalDate:'2026-12-07', replacementDate:'2026-12-15', originalSlotIndex:0, replacementSlotIndex:8, originalClass:'1-1', replacementClass:'1-1',originalSubject:'국어',replacementSubject:'수학' }
+const first = {...entry,id:'A',status:'approved',createdAt:'2026-12-01',respondedAt:'2026-12-02'}
+const week = (date,changes=[])=>buildExchangeWeek(table,date,changes,[],[])
+assert.equal(exchangeBlockReason(week(entry.originalDate),week(entry.replacementDate),0,0,1,8),'')
+validate(table,entry,[],[],[])
+assert.throws(()=>validate(table,{...entry,replacementDate:'2026-12-16'},[],[],[]))
+assert.throws(()=>validate(table,entry,[first],[],[]))
+const follow = {...entry,originalTeacher:'나',replacementTeacher:'다',replacementSlotIndex:16,replacementDate:'2026-12-16', originalSubject:'수학',replacementSubject:'과학'}
+validate(table,follow,[first],[],[])
+const second = {...follow,id:'B',status:'approved',createdAt:'2026-12-03',respondedAt:'2026-12-04'}
+assert.equal(week(entry.originalDate,[second,first]).teachers[2].slots[0].value,'1-1\n과학')
+assert.equal(week(entry.originalDate,[second,first]).teachers[1].slots[0].value,'')
+assert.equal(week(entry.originalDate,[{...first,status:'pending'}]).teachers[0].slots[0].badge,'승인 대기')
+table.teachers[1].slots[0].value='102\n영어'
+assert.throws(()=>validate(table,entry,[],[],[]),/상대 선생님/)
+table.teachers[1].slots[0].value=''
+const special = '2026-12-21'
+assert.ok(week(special).teachers[0].slots[0].locked)
+table.teachers.forEach(t=>{ t.datedSlots={[special]:Array(7).fill('')}; t.datedPlanDays={[special]:[Array(7).fill('월 1'),Array(7).fill('월 1')]} })
+table.teachers[1].datedSlots[special][0]='1-1\n수학'
+const equalSlot = {...entry,replacementDate:special,replacementSlotIndex:0}
+validate(table,equalSlot,[],[],[])
+table.teachers[0].datedSlots[special][0]=['','출장']
+assert.throws(()=>validate(table,equalSlot,[],[],[]))
+assert.equal(week('2026-12-21').teachers[0].slots[28].locked,true) // Christmas
+// Exercise the production approval adapter without writing a school record.
+const history=[{...first,status:'pending',targetTeacherName:'나',requesterName:'가',respondedAt:'',updatedAt:''}]
+const headers=Object.keys(history[0])
+let held=false, writes=0
+context.TIMETABLE_CHANGES_SHEET='test'
+context.sourceLock_=()=>({waitLock(){assert.equal(held,false);held=true},releaseLock(){held=false}})
+context.sourceBook_=()=>({getSheetByName:()=>({
+  getDataRange:()=>({getValues:()=>[headers,...history.map(r=>headers.map(h=>r[h]))]}),
+  getRange:(r,c)=>({setValue:value=>{assert.ok(held);history[r-2][headers[c-1]]=value;writes++}})
+})})
+context.timetableChangeObject_=row=>({...row})
+context.clean_=v=>String(v||'').trim()
+context.touchSyncResource_=()=>{}
+context.privateSchoolServe_=()=>table
+context.getTimetable_=()=>table
+context.listTimetableChanges_=()=>history.filter(row=>row.status==='approved')
+context.listTimetableOverrides_=()=>[]
+context.privateSchoolRevision_=()=>''
+context.readObjects_=()=>history
+context.cancelTimetableChange_=()=>{throw Error('Unexpected cancellation')}
+assert.throws(()=>context.approveCurrentSchoolChange_({id:'A',responderName:'다'}),/상대 교사/)
+assert.equal(writes,0)
+assert.equal(context.approveCurrentSchoolChange_({id:'A',responderName:'나'}).status,'approved')
+assert.throws(()=>context.approveCurrentSchoolChange_({id:'A',responderName:'나'}),/이미 처리/)
+history.push({...history[0],id:'stale',status:'pending'})
+assert.throws(()=>context.approveCurrentSchoolChange_({id:'stale',responderName:'나'}),/교환 불가|수업 배정/)
+history.push({...second,targetTeacherName:'다',requesterName:'나',respondedAt:'9999'})
+assert.throws(()=>context.cancelSchoolChangeInOrder_({id:'A',requesterName:'가'}),/나중에 승인/)
+assert.equal(writes,4)
+assert.equal(held,false)
+if (process.argv[2] && process.argv[3]) {
+  const privatePlan=JSON.parse(fs.readFileSync(process.argv[2],'utf8'))
+  const master=JSON.parse(fs.readFileSync(process.argv[3],'utf8'))
+  const attached=context.attachDatedTeacherPlans_(master,privatePlan)
+  const overrides=context.datedPlanOverrides_(privatePlan)
+  assert.equal(overrides.length,105)
+  let cells=0, substitutes=0, trip=0, released=0, cross=0
+  const groups=new Map()
+  for(const date of Object.keys(privatePlan.days)){
+    const week=buildExchangeWeek(attached,date,[],master.pulledLessons,overrides)
+    groups.set(week.dates[0],week)
+    const offset=week.dates.indexOf(date)*7
+    for(const teacher of week.teachers){
+      const row=privatePlan.teachers[teacher.name][date]
+      for(let p=0;p<7;p++){
+        const raw=row[p],cell=teacher.slots[offset+p]
+        assert.equal(cell.value,Array.isArray(raw)?raw[0]:raw||'')
+        if(Array.isArray(raw)){
+          if(raw[1]==='보강' || raw[1]==='교환'){
+            const contexts = overrides.filter(rule=>rule.date===date && rule.targetPeriod===p+1 && rule.action==='copy')
+              .map(rule=>context.datedAttendanceSource_(attached,teacher.name,date,p+1,{date:rule.sourceDate,period:rule.sourcePeriod})).filter(Boolean)
+            assert.ok(contexts.length, 'Workbook assignment must link to an existing course enrolment')
+            if(raw[1]==='보강'){assert.ok(contexts.every(c=>c.teacherName!==teacher.name));substitutes++}
+          }
+          if(raw[1]==='출장'){assert.ok(cell.locked);trip++}
+          if(raw[1]==='보강 배정 완료'){assert.ok(cell.locked);released++}
+        }
+        if(p>=row.length)assert.ok(cell.locked)
+        cells++
+      }
+    }
+  }
+  const [a,b]=groups.values()
+  a.teachers.forEach((_,t)=>{for(let i=0;i<35;i++)cross+=exchangeCandidates(a,b,t,i).length})
+  assert.ok(cross>0)
+  assert.deepEqual([substitutes,released,trip],[9,9,16])
+  console.log('Verified private workbook cells, substitution pairs, trip cells and cross-week candidates:',cells,substitutes,trip,cross)
+}
+console.log('PASS cross-week, identical weekday/period, completed swaps, chained approval, pending, changed assignments, unconfirmed schedule and holidays.')

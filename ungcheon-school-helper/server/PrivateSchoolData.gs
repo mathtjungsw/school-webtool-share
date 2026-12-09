@@ -117,6 +117,10 @@ function privateSchoolManifest_(){
     const rev=privateSchoolRevision_(group);
     if(rev) manifest.resources[group]+=':'+rev;
   });
+  if (privateSchoolRevision_('timetable') && typeof DATED_PLAN_REV_ !== 'undefined') {
+    manifest.resources.timetable += ':' + DATED_PLAN_REV_;
+    manifest.resources.timetableOverrides += ':' + DATED_PLAN_REV_;
+  }
   return manifest;
 }
 function privateSchoolGroupForWrite_(action) {
@@ -246,11 +250,21 @@ function privateSchoolRetryMirror_(body) {
 }
 function privateSchoolRoute_(action,body){
   if(action==='getSyncManifest')return {data:privateSchoolManifest_()};
+  if (action==='getTimetableOverrides') return {data:readSchoolScheduleOverrides_(body)};
+  if (action==='createTimetableChange' && body.entry && body.entry.kind==='exchange') {
+    validateCurrentDatedExchange_(body.entry);
+    return {data:createTimetableChange_(body)};
+  }
+  if (action==='cancelTimetableChange') return {data:cancelSchoolChangeInOrder_(body)};
+  if (action==='respondTimetableChange' && body.decision==='approved') return {data:approveCurrentSchoolChange_(body)};
   const match=/^(get|replace)(StaffRoster|StudentRoster|StudentTimetable|Timetable)$/.exec(action);
   if(!match)return null;
   const group=match[2][0].toLowerCase()+match[2].slice(1);
   if(!privateSchoolRevision_(group)) return null;
-  if(match[1]==='get') return {data:privateSchoolServe_(group,privateSchoolReaders_()[group])};
+  if(match[1]==='get') {
+    const data = privateSchoolServe_(group,privateSchoolReaders_()[group]);
+    return {data:group === 'timetable' && data ? attachDatedTeacherPlans_(data,readDatedSchoolPlan_()) : data};
+  }
   requireAdmin_(body.adminPassword);
   privateSchoolValidateInput_(body);
   return null;

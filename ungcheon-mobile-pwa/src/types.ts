@@ -31,7 +31,7 @@ export interface PulledLesson {
   note: string
   sourceRow: number
 }
-export interface TeacherTimetable { pulledLessons?:PulledLesson[]; name: string; label: string; load: string; slots: TimetableSlot[] }
+export interface TeacherTimetable { datedSlots?: Record<string, (string | [string,string])[]>; datedPlanDays?: Record<string,string[][]>; pulledLessons?:PulledLesson[]; name: string; label: string; load: string; slots: TimetableSlot[] }
 export interface SchoolTimetable { version: number; title: string; uploadedAt: string; teachers: TeacherTimetable[] }
 export interface CommitteeEvent { id: string; committeeName: string; title: string; date: string; startTime: string; endTime: string; location: string; memberNames: string[] }
 export interface CommitteeState { events: CommitteeEvent[] }
@@ -85,6 +85,8 @@ export interface TimetableChange {
   requesterName: string
   targetTeacherName: string
   requesterAppliedAt: string
+  respondedAt?: string
+  createdAt?: string
   originalSlotIndex: number
   replacementSlotIndex: number
   originalDate: string

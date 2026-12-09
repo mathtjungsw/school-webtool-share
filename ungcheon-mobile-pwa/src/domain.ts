@@ -167,27 +167,32 @@ export function isApplied(change: TimetableChange, name: string) {
 export function timetableForDate(teacher: TeacherTimetable | null, date: string, changes: TimetableChange[], teacherName: string, overrides: DailyTimetableOverride[] = []): LessonView[] {
   const dayIndex = getTimetableDayIndex(date)
   if (!teacher || dayIndex < 0 || dayIndex > 4) return []
-  const pulledLessons = effectiveMobilePulledLessons(teacher.pulledLessons ?? [], overrides)
+  const pulledLessons = teacher.datedSlots?.[date] ? [] : effectiveMobilePulledLessons(teacher.pulledLessons ?? [], overrides)
   const hasEighth = pulledLessons.some(item => item.date === date && item.teacherName.trim() === teacherName.trim() && item.period === 8)
   const rawBase = Array.from({ length: 7 }, (_, index) => teacher.slots[dayIndex * 7 + index]?.value ?? '')
   const overrideBase = applyTeacherOverrides(teacher, date, rawBase, overrides)
-  const lessons: LessonView[] = Array.from({ length: hasEighth ? 8 : 7 }, (_, index) => ({ period: index + 1, value: overrideBase[index] ?? '' }))
-  changes.filter(item => isApplied(item, teacherName)).forEach(change => {
-    if (change.originalDate === date) {
-      const cell = lessons[change.originalSlotIndex % 7]
-      if (change.originalTeacher === teacherName) Object.assign(cell, { value: '', changed: true, note: `${change.kind === 'exchange' ? '교환' : '대강'} · ${change.replacementTeacher}` })
-      if (change.replacementTeacher === teacherName) Object.assign(cell, { value: `${change.originalClass}\n${change.originalSubject}`, changed: true, note: change.kind === 'exchange' ? '교환 수업' : '대강 수업' })
-    }
-    if (change.kind === 'exchange' && change.replacementDate === date) {
-      const cell = lessons[change.replacementSlotIndex % 7]
-      if (change.originalTeacher === teacherName) Object.assign(cell, { value: `${change.replacementClass}\n${change.replacementSubject}`, changed: true, note: '교환 수업' })
-      if (change.replacementTeacher === teacherName) Object.assign(cell, { value: '', changed: true, note: `교환 · ${change.originalTeacher}` })
-    }
+  const dateCells = teacher.datedSlots?.[date]
+  const lessons: LessonView[] = Array.from({ length: hasEighth ? 8 : 7 }, (_, index) => {
+    const cell = dateCells?.[index]
+    const note = dateCells ? (Array.isArray(cell) ? cell[1] : cell === undefined ? '수업 없음' : '학교 임시시간표') : ''
+    return { period: index + 1, value: overrideBase[index] ?? '', ...(note ? {note, changed:true} : {}) }
   })
   pulledLessons.filter(item => item.date === date && item.teacherName.trim() === teacherName.trim()).forEach(item => {
     const cell = lessons[item.period - 1] ?? { period: item.period, value: '' }
     Object.assign(cell, { value: `${item.classLabel}\n${item.subject}`, changed: true, note: item.substituteTeacherName ? `당김 · ${item.substituteTeacherName} 보강` : '당김수업' })
     if (!lessons[item.period - 1]) lessons.push(cell)
+  })
+  changes.filter(item => isApplied(item, teacherName)).sort((a,b) => (a.respondedAt || a.createdAt || '').localeCompare(b.respondedAt || b.createdAt || '') || a.id.localeCompare(b.id)).forEach(change => {
+    if (change.originalDate === date) {
+      const cell = lessons[change.originalSlotIndex % 7]
+      if (change.originalTeacher === teacherName) Object.assign(cell, { value: '', changed: true, note: `${change.kind === 'exchange' ? '교환' : '대강'} · ${change.replacementTeacher}` })
+      if (change.replacementTeacher === teacherName) Object.assign(cell, { value: change.kind === 'exchange' ? `${change.replacementClass}\n${change.replacementSubject}` : `${change.originalClass}\n${change.originalSubject}`, changed: true, note: change.kind === 'exchange' ? '교환 수업' : '대강 수업' })
+    }
+    if (change.kind === 'exchange' && change.replacementDate === date) {
+      const cell = lessons[change.replacementSlotIndex % 7]
+      if (change.originalTeacher === teacherName) Object.assign(cell, { value: `${change.originalClass}\n${change.originalSubject}`, changed: true, note: '교환 수업' })
+      if (change.replacementTeacher === teacherName) Object.assign(cell, { value: '', changed: true, note: `교환 · ${change.originalTeacher}` })
+    }
   })
   return lessons.map(lesson => isCancelledGradePeriod(date, lesson.value, lesson.period)
     ? { period: lesson.period, value: '', changed: true, note: '3학년 오후 수업 없음' }

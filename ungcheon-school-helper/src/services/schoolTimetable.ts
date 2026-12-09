@@ -1,8 +1,8 @@
 import * as XLSX from 'xlsx'
 import { isCancelledGradePeriod } from './specialTimetableDays'
 
-export const TIMETABLE_DAYS = ['월', '화', '수', '목', '금'] as const
-export const PERIODS_PER_DAY = 7
+import { TIMETABLE_DAYS, PERIODS_PER_DAY } from './timetableGrid'
+export { TIMETABLE_DAYS, PERIODS_PER_DAY } from './timetableGrid'
 export const TOTAL_SLOTS = TIMETABLE_DAYS.length * PERIODS_PER_DAY
 const MIN_SOURCE_SLOTS = TOTAL_SLOTS - 1
 
@@ -17,7 +17,10 @@ export interface SchoolTimetableSlot {
   locked: boolean
 }
 
+export type DatedTeacherCell = string | [string, string]
 export interface TeacherTimetable {
+  datedSlots?: Record<string, DatedTeacherCell[]>
+  datedPlanDays?: Record<string, string[][]>
   name: string
   label: string
   load: string

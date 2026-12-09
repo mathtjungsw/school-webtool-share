@@ -1,3 +1,7 @@
+import ExchangeWeekPicker from '../components/timetable/ExchangeWeekPicker'
+import { buildExchangeWeek, exchangeCandidates, exchangeBlockReason } from '../services/datedExchange'
+import { weekDates } from '../services/teacherTimetableCalendar'
+import { PULLED_LESSONS_2026 } from '../data/pulledLessons2026'
 import { useChangeFocus } from '../services/taskNavigation'
 import SchoolDataStatus from '../components/SchoolDataStatus'
 import { schoolDate } from '../services/schoolDate'
@@ -60,7 +64,7 @@ export default function TimetableSwapPage() {
   const adminPassword = useAdminStore(state => state.adminPassword)
   const [rawTimetable, setTimetable] = useState<SchoolTimetable | null>(null)
   const today = localDateKey()
-  const timetable = useMemo(() => operatingSchoolTimetable(rawTimetable, today), [rawTimetable, today])
+  const operatingTable = useMemo(() => operatingSchoolTimetable(rawTimetable, today), [rawTimetable, today])
   const [teacherIndex, setTeacherIndex] = useState(0)
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -79,6 +83,58 @@ export default function TimetableSwapPage() {
   const [staffRoster, setStaffRoster] = useState<SharedStaffRoster | null>(null)
   const [timetableOverrides, setTimetableOverrides] = useState<DailyTimetableOverride[]>([])
   const configured = Boolean(config.schoolHubUrl)
+  const [ownWeek,setOwnWeek] = useState(() => weekDates(today)[0])
+  const [otherWeek,setOtherWeek] = useState(() => weekDates(today)[0])
+  const [partnerFilter,setPartnerFilter] = useState('')
+  const [departureWeek,setDepartureWeek] = useState(false)
+  const [exchangeRefresh,refreshExchange] = useState(0)
+  const [weekChanges,setWeekChanges] = useState<{key:string; items:TimetableChangeRequest[]}|null>(null)
+  const [weekError,setWeekError] = useState('')
+  const weeksKey = [ownWeek,otherWeek].sort().join('/')
+  const viewer = loggedInTeacherName.trim() || config.teacherName?.trim() || ''
+  const dataKey = viewer + '/' + weeksKey
+  useEffect(() => {
+    if (viewMode !== 'exchange' || !viewer || !configured) return
+    let active = true
+    const starts = [...new Set(weeksKey.split('/'))]
+    const fetchWeeks = async (force:boolean) => {
+      setWeekChanges(null)
+      setWeekError('')
+      try {
+        const batches = await Promise.all(starts.map(start => listTimetableChanges(viewer,start,weekDates(start)[4],true,force)))
+        if (active) setWeekChanges({key:dataKey,items:[...new Map(batches.flat().map(item=>[item.id,item])).values()]})
+      } catch { if (active) setWeekError('승인된 수업 변경을 확인할 수 없습니다. 새로고침해 주세요.') }
+    }
+    void fetchWeeks(exchangeRefresh > 0)
+    const keys = new Set(starts.map(start=>'timetableChanges:'+viewer+':'+start+':'+weekDates(start)[4]+':school'))
+    const unsubscribe = subscribeHubResource<TimetableChangeRequest[]>('timetableChanges',(items,key)=>{
+      if (!keys.has(key)) return
+      const [, , from, to] = key.split(':')
+      setWeekChanges(current=>{
+        if (current?.key!==dataKey) return current
+        const retained = current.items.filter(item=> ![item.originalDate,item.replacementDate].some(date=>date>=from && date<=to))
+        return { key:dataKey, items:[...new Map([...retained,...items].map(item=>[item.id,item])).values()] }
+      })
+    })
+    return () => { active = false; unsubscribe() }
+  },[configured,viewer,viewMode,weeksKey,dataKey,exchangeRefresh])
+  useEffect(() => {
+    const reload = () => refreshExchange(n => n+1)
+    window.addEventListener('timetableChanges:updated',reload)
+    return () => window.removeEventListener('timetableChanges:updated',reload)
+  },[])
+  const confirmed = useMemo(() => weekChanges?.key === dataKey
+    ? [...weekChanges.items,...changeRequests.filter(item=>item.status==='pending')] : null,[weekChanges,dataKey,changeRequests])
+  const left = useMemo(() => viewMode === 'exchange' && rawTimetable && confirmed
+    ? buildExchangeWeek(rawTimetable,ownWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[viewMode,rawTimetable,ownWeek,confirmed,timetableOverrides])
+  const right = useMemo(() => left && ownWeek===otherWeek ? left : left && rawTimetable && confirmed
+    ? buildExchangeWeek(rawTimetable,otherWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[left,ownWeek,otherWeek,rawTimetable,confirmed,timetableOverrides])
+  const timetable = viewMode==='exchange' ? left : operatingTable
+  const slotDate = (week:string,slot:number) => weekDates(week)[Math.floor(slot/PERIODS_PER_DAY)]
+  const pickWeek = (value:string, mine:boolean) => {
+    if (mine) {setOwnWeek(value);setSelectedSlot(null)} else setOtherWeek(value)
+    setPreview(null); setError('')
+  }
 
   useEffect(() => {
     const region = previewRegionRef.current
@@ -112,7 +168,7 @@ export default function TimetableSwapPage() {
     setSelectedSlot(null)
     setPreview(null)
   }), [])
-  useEffect(() => subscribeHubResource<DailyTimetableOverride[]>('timetableOverrides', data => setTimetableOverrides(data.filter(item => item.active))), [])
+  useEffect(() => subscribeHubResource<DailyTimetableOverride[]>('timetableOverrides', (data,key) => { if (key==='timetableOverrides:active') setTimetableOverrides(data.filter(item => item.active)) }), [])
 
   const loadStaffRoster = useCallback(async () => {
     if (!configured) return setStaffRoster(null)
@@ -144,22 +200,22 @@ export default function TimetableSwapPage() {
   }, [planDraft, planLoaded])
 
   useEffect(() => {
-    if (!timetable?.teachers.length) return
+    if (!rawTimetable?.teachers.length) return
     const teacherName = config.teacherName?.trim()
     if (!teacherName) return
-    const ownIndex = timetable.teachers.findIndex(teacher =>
+    const ownIndex = rawTimetable.teachers.findIndex(teacher =>
       teacher.name === teacherName || teacher.label.startsWith(teacherName),
     )
     if (ownIndex >= 0) {
       setTeacherIndex(ownIndex)
       setCommonFreeTeacherIndexes(current => current.length ? current : [ownIndex])
     }
-  }, [timetable, config.teacherName])
+  }, [rawTimetable, config.teacherName])
 
   const candidates = useMemo(() => {
-    if (!timetable || selectedSlot === null) return []
-    return findSwapCandidates(timetable, teacherIndex, selectedSlot)
-  }, [timetable, teacherIndex, selectedSlot])
+    if (!left || !right || selectedSlot === null) return []
+    return exchangeCandidates(left, right, teacherIndex, selectedSlot).filter(c => !partnerFilter || c.partnerTeacherIndex===Number(partnerFilter))
+  }, [left,right,teacherIndex,selectedSlot,partnerFilter])
 
   const candidateTargetSlots = useMemo(
     () => new Set(candidates.map(candidate => candidate.partnerSlotIndex)),
@@ -186,6 +242,7 @@ export default function TimetableSwapPage() {
 
   const previewSimulation = useMemo(() => {
     if (!timetable || selectedSlot === null || !preview) return null
+    if (preview.mode==='exchange' && !candidates.some(c=>c.partnerTeacherIndex===preview.teacherIndex && c.partnerSlotIndex===preview.partnerSlotIndex)) return null
     return preview.mode === 'exchange'
       ? simulateExchange(
           timetable,
@@ -193,6 +250,8 @@ export default function TimetableSwapPage() {
           selectedSlot,
           preview.teacherIndex,
           preview.partnerSlotIndex,
+          ownWeek !== otherWeek && right ? right : undefined,
+          departureWeek,
         )
       : simulateSubstitution(
           timetable,
@@ -200,7 +259,7 @@ export default function TimetableSwapPage() {
           selectedSlot,
           preview.teacherIndex,
         )
-  }, [preview, selectedSlot, teacherIndex, timetable])
+  }, [preview, selectedSlot, teacherIndex, timetable,candidates,right,ownWeek,otherWeek,departureWeek])
 
   const addPreviewToPlan = () => {
     if (!timetable || selectedSlot === null || !preview) return
@@ -211,9 +270,10 @@ export default function TimetableSwapPage() {
       selectedSlot,
       preview.teacherIndex,
       preview.partnerSlotIndex,
+      preview.mode==='exchange' && right ? {originalDate:slotDate(ownWeek,selectedSlot),replacementDate:slotDate(otherWeek,preview.partnerSlotIndex),partnerTable:right} : undefined,
     )
     const duplicate = planDraft.entries.some(item =>
-      item.kind === entry.kind &&
+      item.kind === entry.kind && item.originalDate === entry.originalDate && item.replacementDate === entry.replacementDate && item.originalTeacher === entry.originalTeacher &&
       item.originalSlotIndex === entry.originalSlotIndex &&
       item.replacementSlotIndex === entry.replacementSlotIndex &&
       item.replacementTeacher === entry.replacementTeacher,
@@ -322,7 +382,7 @@ export default function TimetableSwapPage() {
               <Upload size={14} /> {uploading ? '분석·업로드 중...' : '새 시간표 업로드'}
             </button>
           )}
-          <button onClick={() => { void load(); void loadStaffRoster() }} disabled={loading} className="btn-ghost flex items-center gap-2">
+          <button onClick={() => { void load(); void loadStaffRoster(); refreshExchange(n=>n+1) }} disabled={loading} className="btn-ghost flex items-center gap-2">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> 새로고침
           </button>
         </div>
@@ -397,7 +457,12 @@ export default function TimetableSwapPage() {
         </div>
       )}
 
-      {viewMode !== 'plan' && !loading && !timetable && (
+      {viewMode==='exchange' && <>
+        <div className="grid gap-3 md:grid-cols-2"><ExchangeWeekPicker label="내 수업 주" week={ownWeek} today={today} onChange={v=>pickWeek(v,true)} /><ExchangeWeekPicker label="상대 수업 주" week={otherWeek} today={today} onChange={v=>pickWeek(v,false)} /></div>
+        {rawTimetable?.teachers[0]?.datedPlanDays && <TemporaryPlanSummary days={rawTimetable.teachers[0].datedPlanDays} weeks={[ownWeek,otherWeek]} />}
+        {!confirmed && <p role="status">{weekError || '선택한 주의 수업 변경을 확인하고 있습니다.'}</p>}
+      </>}
+      {viewMode !== 'plan' && !loading && !rawTimetable && (
         <div className="card p-10 text-center">
           <Users size={34} className="mx-auto text-slate-600 mb-3" />
           <h2 className="font-semibold text-white">등록된 교사 시간표가 없습니다</h2>
@@ -416,7 +481,7 @@ export default function TimetableSwapPage() {
           onChange={setPlanDraft}
           onPrint={() => printTimetablePlan(planDraft)}
           onSaveHwp={saveHwp}
-          onApply={timetable && teacher ? requestApplication : undefined}
+          onApply={rawTimetable ? requestApplication : undefined}
         />
         <ChangeRequestHistory items={changeRequests} teacherName={config.teacherName?.trim() ?? ''} onChanged={loadChangeRequests} />
       </>) : <p>계획서 초안을 여는 중입니다…</p>) : timetable && teacher && (viewMode === 'teacher_schedule' ? (
@@ -457,6 +522,10 @@ export default function TimetableSwapPage() {
             </label>
           </section>
 
+          {viewMode==='exchange' && right && <label className="block text-sm font-semibold">상대 교사
+            <select aria-label="상대 교사" className="input-field ml-2" value={partnerFilter} onChange={e=>{setPartnerFilter(e.target.value);setPreview(null);setError('')}}>
+              <option value="">모든 교환 후보</option>{right.teachers.map((t,i)=>i!==teacherIndex && <option key={t.name} value={i}>{t.name}</option>)}
+            </select></label>}
           <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
             <Legend className="bg-sky-500/20 border-sky-400/35" text="일반 수업" />
             <Legend className="bg-emerald-500/25 border-emerald-400/40" text="선택한 수업" />
@@ -472,14 +541,14 @@ export default function TimetableSwapPage() {
           <section className="grid lg:grid-cols-5 gap-3">
             {TIMETABLE_DAYS.map((day, dayIndex) => (
               <div key={day} className="card overflow-hidden">
-                <div className="px-3 py-2 bg-white/5 text-sm font-semibold text-center text-slate-200">{day}요일</div>
+                <div className="px-3 py-2 bg-white/5 text-sm font-semibold text-center text-slate-200">{day}요일 {viewMode==='exchange' && left?.dates[dayIndex].slice(5)}</div>
                 <div className="divide-y divide-white/5">
                   {Array.from({ length: PERIODS_PER_DAY }, (_, periodOffset) => {
                     const slotIndex = dayIndex * PERIODS_PER_DAY + periodOffset
                     const slot = teacher.slots[slotIndex]
                     const selected = selectedSlot === slotIndex
-                    const candidateTarget = viewMode === 'exchange' && candidateTargetSlots.has(slotIndex)
-                    const inlineCandidates = viewMode === 'exchange'
+                    const candidateTarget = viewMode === 'exchange' && ownWeek===otherWeek && candidateTargetSlots.has(slotIndex)
+                    const inlineCandidates = viewMode === 'exchange' && ownWeek===otherWeek
                       ? candidatesByTargetSlot.get(slotIndex) ?? []
                       : []
                     return (
@@ -499,7 +568,7 @@ export default function TimetableSwapPage() {
                           }
                           if (!slot.value) return
                           if (slot.locked && viewMode === 'exchange') {
-                            setError('색상이 지정된 수업은 원본 프로그램과 동일하게 교체 대상에서 제외됩니다.')
+                            setError(left?.teachers[teacherIndex].slots[slotIndex].badge || '교환 제한 수업입니다.')
                             return
                           }
                           setSelectedSlot(slotIndex)
@@ -518,6 +587,7 @@ export default function TimetableSwapPage() {
                         {inlineCandidates.length
                           ? <InlineSwapCandidates timetable={timetable} candidates={inlineCandidates} />
                           : <SlotContent value={slot.value} locked={slot.locked} substitutionMode={viewMode === 'substitution'} />}
+                        {viewMode==='exchange' && left?.teachers[teacherIndex].slots[slotIndex].badge && <small className="text-[10px]">{left.teachers[teacherIndex].slots[slotIndex].badge}</small>}
                       </button>
                     )
                   })}
@@ -526,8 +596,19 @@ export default function TimetableSwapPage() {
             ))}
           </section>
 
+          {left && right && partnerFilter && <section className="card p-4">
+            <h2 className="font-bold">{right.teachers[Number(partnerFilter)]?.name} 선생님 수업 · {otherWeek} 주</h2>
+            <div className="grid grid-cols-5 gap-1 mt-3">{TIMETABLE_DAYS.map((day,d)=><div key={day}>
+              <p className="text-center text-xs">{right.dates[d].slice(5)} ({day})</p>
+              {right.teachers[Number(partnerFilter)]?.slots.slice(d*7,d*7+7).map((slot,p)=>{
+                const j=d*7+p, reason=selectedSlot===null?'먼저 내 수업을 선택하세요.':exchangeBlockReason(left,right,teacherIndex,selectedSlot,Number(partnerFilter),j)
+                return <button type="button" key={p} className={clsx('w-full rounded border p-1 text-xs min-h-12',!reason && 'bg-emerald-100')} title={reason || '교환 가능'} onClick={()=>{
+                  setError(reason ? '교환 불가 · '+reason : '');setPreview(reason ? null : {mode:'exchange',teacherIndex:Number(partnerFilter),partnerSlotIndex:j})
+                }}>{p+1}교시 · {oneLine(slot.value)||slot.badge||'공강'}{!reason && <strong className="block">교환 가능</strong>}</button>
+              })}</div>)}</div></section>}
           {preview && previewSimulation && (
             <div ref={previewRegionRef}>
+              {preview.mode==='exchange' && selectedSlot!==null && right && <div className="card p-3 text-sm"><strong>교환 후</strong><p>{slotDate(ownWeek,selectedSlot)} {selectedSlot%7+1}교시 · {right.teachers[preview.teacherIndex].name} · {oneLine(right.teachers[preview.teacherIndex].slots[preview.partnerSlotIndex].value)}</p><p>{slotDate(otherWeek,preview.partnerSlotIndex)} {preview.partnerSlotIndex%7+1}교시 · {teacher.name} · {oneLine(teacher.slots[selectedSlot].value)}</p>{ownWeek!==otherWeek && <button className="btn-secondary mt-2" onClick={()=>setDepartureWeek(v=>!v)}>미리보기 주 전환 · 현재 {departureWeek ? otherWeek : ownWeek} 주</button>}</div>}
               <TeacherSchedulePreview
                 teacher={timetable.teachers[preview.teacherIndex]}
                 simulation={previewSimulation}
@@ -558,7 +639,7 @@ export default function TimetableSwapPage() {
               <div className="grid md:grid-cols-2 gap-3 mt-4">
                 {viewMode === 'exchange'
                   ? candidates.map(candidate => {
-                      const partner = timetable.teachers[candidate.partnerTeacherIndex]
+                      const partner = right!.teachers[candidate.partnerTeacherIndex]
                       const selectedClass = teacher.slots[selectedSlot].value
                       const partnerClass = partner.slots[candidate.partnerSlotIndex].value
                       return (
@@ -573,8 +654,8 @@ export default function TimetableSwapPage() {
                             partnerSlotIndex: candidate.partnerSlotIndex,
                           })}
                           rows={[
-                            ['내 수업', `${slotLabel(selectedSlot)} · ${oneLine(selectedClass)}`],
-                            ['상대 수업', `${slotLabel(candidate.partnerSlotIndex)} · ${oneLine(partnerClass)}`],
+                            ['내 수업', `${slotDate(ownWeek,selectedSlot)} ${slotLabel(selectedSlot)} · ${oneLine(selectedClass)}`],
+                            ['상대 수업', `${slotDate(otherWeek,candidate.partnerSlotIndex)} ${slotLabel(candidate.partnerSlotIndex)} · ${oneLine(partnerClass)}`],
                           ]}
                         />
                       )
@@ -614,6 +695,15 @@ export default function TimetableSwapPage() {
       ))}
     </div>
   )
+}
+
+function TemporaryPlanSummary({ days, weeks }: {days:Record<string,string[][]>; weeks:string[]}) {
+  const dates = [...new Set(weeks.flatMap(weekDates))].sort().filter(date=>days[date])
+  if (!dates.length) return null
+  return <details className="card p-3"><summary className="cursor-pointer font-bold">학교 임시시간표 적용 · {dates.map(d=>d.slice(5)).join(', ')}</summary>
+    {dates.map(date=><div key={date} className="mt-3"><strong>{date}</strong>
+      {days[date].map((periods,g)=><p key={g} className="text-sm mt-1">{g===0?'1·2학년':'3학년'} · {periods.map((v,i)=>`${i+1}교시 ${v==='—'?'수업 없음':v}`).join(' / ')}</p>)}</div>)}
+  </details>
 }
 
 function CommonFreeTimePanel({
@@ -826,7 +916,7 @@ function SlotContent({
   locked: boolean
   substitutionMode?: boolean
 }) {
-  if (!value) return <span className="text-xs text-slate-700 self-center">공강</span>
+  if (!value) return <span className="text-xs text-slate-700 self-center">{locked ? '교환 제한' : '공강'}</span>
   const lines = value.split('\n').filter(Boolean)
   return (
     <span className="min-w-0 flex-1">

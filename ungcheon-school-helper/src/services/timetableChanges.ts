@@ -31,9 +31,7 @@ export const applyTimetableChangeForRequester = (id: string, requesterName: stri
 export const cancelTimetableChange = (id: string, requesterName: string) =>
   hubRequest<void>({ action: 'cancelTimetableChange', id, requesterName })
 
-export function isTimetableChangeAppliedForTeacher(item: TimetableChangeRequest, teacherName: string) {
-  return item.status === 'approved' || (Boolean(item.requesterAppliedAt) && item.requesterName === teacherName)
-}
+export { isTimetableChangeAppliedForTeacher } from './timetableChangeStatus'
 
 export function timetableChangeSummary(item: TimetableChangeRequest) {
   const kind = item.kind === 'exchange' ? '수업 교환' : '대강'
