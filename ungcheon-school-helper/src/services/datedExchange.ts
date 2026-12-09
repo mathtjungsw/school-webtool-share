@@ -26,6 +26,7 @@ export function buildExchangeWeek(table: SchoolTimetable, monday: string, change
       const pending = changes.filter(change => change.status === 'pending' && [change.originalTeacher,change.replacementTeacher].includes(teacher.name))
       return day.lessons.map(lesson => {
         const period = lesson.period
+        const value = lesson.value.trim()
         let source: SchoolTimetableSlot | undefined = teacher.slots[day.rule.sourceDayIndex * PERIODS_PER_DAY + period - 1]
         let badge = lesson.badge
         let locked = day.rule.kind !== 'instruction'
@@ -43,18 +44,18 @@ export function buildExchangeWeek(table: SchoolTimetable, monday: string, change
           if (raw === undefined || tag === '출장' || tag === '보강 배정 완료' || tag === '공통 활동') locked = true
           if (raw === undefined) badge = '수업 없음'
         }
-        const group = parseLessonCell(lesson.value).className
+        const group = parseLessonCell(value).className
         const manual = overrides.filter(rule => rule.active && rule.date === date && rule.targetPeriod === period && rule.action === 'copy' && !rule.id.startsWith('dated-plan/'))
           .filter(rule => (!rule.targetGrade || group.startsWith(rule.targetGrade+'-')) && (!rule.targetClass || group === rule.targetGrade+'-'+Number(rule.targetClass)))
           .sort((a,b) => Number(Boolean(b.targetClass))-Number(Boolean(a.targetClass)) || Number(Boolean(b.targetGrade))-Number(Boolean(a.targetGrade)) || b.updatedAt.localeCompare(a.updatedAt))[0]
         if (manual) source = teacher.slots[getTimetableDayIndex(manual.sourceDate)*7 + manual.sourcePeriod - 1]
-        if (source?.locked && (!dated || lesson.value)) { locked = true; badge = '원 시간표의 교환 제한' }
+        if (value && source?.locked) { locked = true; badge = '원 시간표의 교환 제한' }
         if (lesson.warning) { locked = true; badge = lesson.warning }
         if (pending.some(change => (change.originalDate === date && change.originalSlotIndex % 7 + 1 === period)
           || (change.replacementDate === date && change.replacementSlotIndex % 7 + 1 === period))) {
           locked = true; badge = '승인 대기'
         }
-        return { value:lesson.value, locked, badge }
+        return { value, locked, badge }
       })
     })
     return { ...teacher, slots }

@@ -2013,6 +2013,7 @@ var DatedExchangeEngine = (() => {
         const pending = changes.filter((change) => change.status === "pending" && [change.originalTeacher, change.replacementTeacher].includes(teacher.name));
         return day.lessons.map((lesson) => {
           const period = lesson.period;
+          const value = lesson.value.trim();
           let source = teacher.slots[day.rule.sourceDayIndex * PERIODS_PER_DAY + period - 1];
           let badge = lesson.badge;
           let locked = day.rule.kind !== "instruction";
@@ -2033,10 +2034,10 @@ var DatedExchangeEngine = (() => {
             if (raw === void 0 || tag === "\uCD9C\uC7A5" || tag === "\uBCF4\uAC15 \uBC30\uC815 \uC644\uB8CC" || tag === "\uACF5\uD1B5 \uD65C\uB3D9") locked = true;
             if (raw === void 0) badge = "\uC218\uC5C5 \uC5C6\uC74C";
           }
-          const group = parseLessonCell(lesson.value).className;
+          const group = parseLessonCell(value).className;
           const manual = overrides.filter((rule) => rule.active && rule.date === date && rule.targetPeriod === period && rule.action === "copy" && !rule.id.startsWith("dated-plan/")).filter((rule) => (!rule.targetGrade || group.startsWith(rule.targetGrade + "-")) && (!rule.targetClass || group === rule.targetGrade + "-" + Number(rule.targetClass))).sort((a, b) => Number(Boolean(b.targetClass)) - Number(Boolean(a.targetClass)) || Number(Boolean(b.targetGrade)) - Number(Boolean(a.targetGrade)) || b.updatedAt.localeCompare(a.updatedAt))[0];
           if (manual) source = teacher.slots[getTimetableDayIndex(manual.sourceDate) * 7 + manual.sourcePeriod - 1];
-          if (source?.locked && (!dated || lesson.value)) {
+          if (value && source?.locked) {
             locked = true;
             badge = "\uC6D0 \uC2DC\uAC04\uD45C\uC758 \uAD50\uD658 \uC81C\uD55C";
           }
@@ -2048,7 +2049,7 @@ var DatedExchangeEngine = (() => {
             locked = true;
             badge = "\uC2B9\uC778 \uB300\uAE30";
           }
-          return { value: lesson.value, locked, badge };
+          return { value, locked, badge };
         });
       });
       return { ...teacher, slots };

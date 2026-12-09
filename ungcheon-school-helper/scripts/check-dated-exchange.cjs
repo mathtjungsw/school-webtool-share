@@ -26,6 +26,27 @@ const second = {...follow,id:'B',status:'approved',createdAt:'2026-12-03',respon
 assert.equal(week(entry.originalDate,[second,first]).teachers[2].slots[0].value,'1-1\n과학')
 assert.equal(week(entry.originalDate,[second,first]).teachers[1].slots[0].value,'')
 assert.equal(week(entry.originalDate,[{...first,status:'pending'}]).teachers[0].slots[0].badge,'승인 대기')
+// A locked third-grade lesson disappears in the afternoon, leaving room for a different class.
+const afternoonTable = structuredClone(table)
+const [own, partner] = afternoonTable.teachers
+const tuesday5 = 11, tuesday6 = 12, wednesday6 = 19
+own.slots[tuesday5] = { value:'304\n경수', locked:true }
+own.slots[tuesday6] = { value:'', locked:true }
+own.slots[wednesday6].value = '203\n논술'
+partner.slots[tuesday5].value = '203\n정보'
+const afternoon = buildExchangeWeek(afternoonTable, '2026-12-15', [], [], [])
+for (const i of [tuesday5, tuesday6]) {
+  assert.equal(afternoon.teachers[0].slots[i].value, '')
+  assert.equal(afternoon.teachers[0].slots[i].locked, false)
+}
+assert.ok(exchangeCandidates(afternoon, afternoon, 0, wednesday6)
+  .some(c => c.partnerTeacherIndex === 1 && c.partnerSlotIndex === tuesday5))
+const afternoonEntry = { ...entry, originalDate:'2026-12-16', replacementDate:'2026-12-15',
+  originalSlotIndex:wednesday6, replacementSlotIndex:tuesday5, originalClass:'2-3', replacementClass:'2-3',
+  originalSubject:'논술', replacementSubject:'정보' }
+validate(afternoonTable, afternoonEntry, [], [], [])
+partner.slots[tuesday5].locked = true
+assert.throws(() => validate(afternoonTable, afternoonEntry, [], [], []), /원 시간표의 교환 제한/)
 table.teachers[1].slots[0].value='102\n영어'
 assert.throws(()=>validate(table,entry,[],[],[]),/상대 선생님/)
 table.teachers[1].slots[0].value=''
