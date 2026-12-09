@@ -33,8 +33,8 @@ it('전면 조회 성공 후 14일을 한 번만 받아 고정 키에 저장한�
   rerender({ ready:true })
   await waitFor(() => expect(result.current.status).toBe('ready'))
   expect(loadDashboard).toHaveBeenCalledTimes(1)
-  expect(vi.mocked(loadDashboard).mock.calls[0].slice(2, 4)).toEqual([from, to])
-  expect(writeUserCache).toHaveBeenCalledWith(account.name, expect.objectContaining({ offlineRange:{from,to} }), 'offline-fortnight')
+  expect(vi.mocked(loadDashboard).mock.calls[0].slice(2, 4)).toEqual(['2026-11-16', to])
+  expect(writeUserCache).toHaveBeenCalledWith(account.name, expect.objectContaining({ offlineRange:{from:'2026-11-16',to} }), 'offline-fortnight')
   act(() => { result.current.retry(); window.dispatchEvent(new Event('online')) })
   expect(loadDashboard).toHaveBeenCalledTimes(1)
 })
@@ -46,8 +46,18 @@ it('기기 재시작 시 유효한 저장 기간을 읽고 만료까지 중복 �
   expect(loadDashboard).not.toHaveBeenCalled()
   rerender({today:'2026-12-05'})
   await waitFor(() => expect(result.current.snapshot?.offlineRange?.to).toBe('2026-12-18'))
-  expect(vi.mocked(loadDashboard).mock.calls[0].slice(2, 4)).toEqual(['2026-12-05','2026-12-18'])
+  expect(vi.mocked(loadDashboard).mock.calls[0].slice(2, 4)).toEqual(['2026-11-30','2026-12-18'])
   expect(vi.mocked(loadDashboard).mock.calls[0][5]).toBeNull()
+})
+
+it('수요일에 시작한 이전 저장본은 월요일까지 보충하고 앞으로 14일을 유지한다', async () => {
+  const legacy = { ...response(), offlineRange:{from:'2026-12-09',to:'2026-12-22'} }
+  vi.mocked(readUserCache).mockResolvedValue(legacy)
+  const { result } = renderHook(() => useOfflineFortnight(account,'2026-12-09',true))
+  await waitFor(() => expect(result.current.status).toBe('ready'))
+  expect(vi.mocked(loadDashboard).mock.calls[0].slice(2,4)).toEqual(['2026-12-07','2026-12-22'])
+  expect(vi.mocked(loadDashboard).mock.calls[0][5]).toBeNull()
+  expect(writeUserCache).toHaveBeenCalledTimes(1)
 })
 
 it('부분 자료를 보존하고 다시 연결할 때 누락 출처를 새로 조회한다', async () => {

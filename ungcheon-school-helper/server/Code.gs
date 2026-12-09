@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 90;
+const MOBILE_SERVICE_VERSION = 91;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,7 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v91',title:'모바일 주간 시간표 조회 개선',body:'주간 시간표를 열면 수업과 시간표 변경을 먼저 확인합니다. 이번 주 월요일부터 오프라인 자료를 저장합니다.',date:'2026-12-09'},
   {key:'server-v90',title:'날짜별 수업 교환과 12월 임시시간표',body:'내 수업 주와 상대 수업 주를 따로 선택합니다. 학교 임시시간표와 승인된 변경을 반영해 교환 가능 여부를 확인합니다.',date:'2026-12-09'},
   {key:'v1.1.55',title:'PC v1.1.55 · 서로 다른 주의 수업 교환',body:'교사 시간표의 수업 교환에서 내 수업 주와 상대 수업 주를 각각 선택하세요. 12월 21~24일과 28일 임시시간표 및 이미 승인된 변경을 기준으로 교환 가능한 교시를 확인하고 계획서를 작성할 수 있습니다.',date:'2026-12-09'},
   {key:'server-v89',title:'공용 서버 · PC 선택 설치 안내',body:'업무도우미 알림에서 새 PC 버전의 선택 기능과 교환·보강 초안 편집 방법을 안내합니다.',date:'2026-12-04'},
@@ -4122,10 +4123,13 @@ function getMobileScheduleBundle_(body) {
   if (!Number.isFinite(days) || mobileDate_(new Date(fromDate + 'T00:00:00+09:00')) !== fromDate || mobileDate_(new Date(toDate + 'T00:00:00+09:00')) !== toDate || days < 0 || days > 21) throw new Error('모바일 일정은 올바른 날짜의 최대 22일 범위에서 조회할 수 있습니다.');
   // 오늘 급식 하위 호환 필드가 날짜 변경 때 즉시 달라지도록 한국 날짜를 캐시 키에 포함합니다.
   const todayKey = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyyMMdd');
+  const timetableOnly = body.view === 'timetable';
+  const primaryScope = timetableOnly && typeof migrationBackendContext_ !== 'undefined' && migrationBackendContext_ && migrationBackendContext_.mobileTimetableCacheScope;
+  const cacheAllowed = sourceCacheEnabled_() || Boolean(primaryScope);
   const attendanceContextVersion = (typeof privateSchoolRevision_==='function'?privateSchoolRevision_('timetable'):'') + clean_(body.attendanceContextVersion, 100);
-  const cacheKey = 'mobile:v' + MOBILE_SERVICE_VERSION + ':' + sha256_(viewerName).slice(0, 12) + ':' + todayKey + ':' + fromDate + ':' + toDate + ':' + sha256_(attendanceContextVersion).slice(0, 8);
+  const cacheKey = 'mobile:v' + MOBILE_SERVICE_VERSION + ':' + sha256_(viewerName).slice(0, 12) + ':' + todayKey + ':' + fromDate + ':' + toDate + ':' + sha256_(JSON.stringify([attendanceContextVersion, timetableOnly, primaryScope || ''])).slice(0, 20);
   let cached = null;
-  try { cached = (sourceCacheEnabled_() && CacheService.getScriptCache().get(cacheKey)); } catch (ignore) {}
+  try { cached = (cacheAllowed && CacheService.getScriptCache().get(cacheKey)); } catch (ignore) {}
   if (cached) {
     try {
       const cachedResult = JSON.parse(cached);
@@ -4140,16 +4144,16 @@ function getMobileScheduleBundle_(body) {
     } catch (ignore) {}
   }
   const sourceStatus = {};
-  const weeklyEvents = mobileLoadSource_(sourceStatus, 'weekly', [], function() {
+  const weeklyEvents = timetableOnly ? [] : mobileLoadSource_(sourceStatus, 'weekly', [], function() {
     return mobileWeeklyEvents_(fromDate, toDate);
   });
-  const creativeEvents = mobileLoadSource_(sourceStatus, 'creative', [], function() {
+  const creativeEvents = timetableOnly ? [] : mobileLoadSource_(sourceStatus, 'creative', [], function() {
     return mobileCreativeEvents_(fromDate, toDate);
   });
-  const gateDutyEvents = mobileLoadSource_(sourceStatus, 'gateDuty', [], function() {
+  const gateDutyEvents = timetableOnly ? [] : mobileLoadSource_(sourceStatus, 'gateDuty', [], function() {
     return mobileDutyEventsFromSheet_(MOBILE_GATE_DUTY_ID, '교문지도(2학기)', viewerName, 'gate', '등교지도', '08:15~08:25', '교문', fromDate, toDate);
   });
-  const mealDutyEvents = mobileLoadSource_(sourceStatus, 'mealDuty', [], function() {
+  const mealDutyEvents = timetableOnly ? [] : mobileLoadSource_(sourceStatus, 'mealDuty', [], function() {
     return mobileDutyEventsFromSheet_(MOBILE_MEAL_DUTY_ID, '급식 지도(2학기)', viewerName, 'meal', '급식지도', '12:30~13:10', '급식실', fromDate, toDate);
   });
   const events = [].concat(weeklyEvents, creativeEvents, gateDutyEvents, mealDutyEvents);
@@ -4157,7 +4161,8 @@ function getMobileScheduleBundle_(body) {
   let timetableUpdatedAt = '';
   const teacherTimetable = mobileLoadSource_(sourceStatus, 'timetable', null, function() {
     let schoolTimetable = mobileSchoolData_('timetable',getTimetable_);
-    if (schoolTimetable && typeof readDatedSchoolPlan_ === 'function' && DATED_PLAN_DATES_.some(date => date >= fromDate && date <= toDate)) {
+    if (!schoolTimetable || !Array.isArray(schoolTimetable.teachers) || !schoolTimetable.teachers.length) throw Error('학교 시간표 원본을 확인할 수 없습니다.');
+    if (typeof readDatedSchoolPlan_ === 'function' && DATED_PLAN_DATES_.some(date => date >= fromDate && date <= toDate)) {
       schoolTimetable = attachDatedTeacherPlans_(schoolTimetable, readDatedSchoolPlan_());
     }
     timetableUpdatedAt = schoolTimetable && iso_(schoolTimetable.uploadedAt) || '';
@@ -4171,7 +4176,7 @@ function getMobileScheduleBundle_(body) {
     return teacher;
   });
   if (timetableUpdatedAt && sourceStatus.timetable.state !== 'unavailable') sourceStatus.timetable.dataUpdatedAt = timetableUpdatedAt;
-  const committeeEvents = mobileLoadSource_(sourceStatus, 'committee', [], function() {
+  const committeeEvents = timetableOnly ? [] : mobileLoadSource_(sourceStatus, 'committee', [], function() {
     return listCommitteeState_().events.filter(function(event) { return event.date >= fromDate && event.date <= toDate && event.memberNames.indexOf(viewerName) >= 0; });
   });
   const timetableChanges = mobileLoadSource_(sourceStatus, 'changes', [], function() {
@@ -4185,12 +4190,12 @@ function getMobileScheduleBundle_(body) {
       return item.date >= fromDate && item.date <= toDate || item.sourceDate >= fromDate && item.sourceDate <= toDate;
     }).concat(mobileMorningOnlyOverrides_(fromDate, toDate));
   });
-  const attendanceSummaries = mobileLoadSource_(sourceStatus, 'attendance', [], function() {
+  const attendanceSummaries = timetableOnly ? [] : mobileLoadSource_(sourceStatus, 'attendance', [], function() {
     if (sourceStatus.timetable.state === 'unavailable') throw Error('수업 시간표를 확인한 뒤 출결을 조회할 수 있습니다.');
     return mobileAttendanceSummaries_(viewerName, fromDate, toDate, timetableOverrides, timetableChanges, teacherTimetable && teacherTimetable.pulledLessons || []).map(mobileAttendanceCounts_);
   });
   const todayIsoDate = todayKey.slice(0, 4) + '-' + todayKey.slice(4, 6) + '-' + todayKey.slice(6, 8);
-  const sharedMeals = mobileLoadSource_(sourceStatus, 'meals', [], function() {
+  const sharedMeals = timetableOnly ? [] : mobileLoadSource_(sourceStatus, 'meals', [], function() {
     // 요청 범위 밖의 날짜를 선택해도 구버전 todayMeals는 오늘 급식을 유지합니다.
     return mobileSharedMealsInRange_(fromDate < todayIsoDate ? fromDate : todayIsoDate, toDate > todayIsoDate ? toDate : todayIsoDate)
       .filter(function(meal) { return (meal.date >= fromDate && meal.date <= toDate) || meal.date === todayIsoDate; });
@@ -4221,7 +4226,7 @@ function getMobileScheduleBundle_(body) {
   result.revision = sha256_(JSON.stringify([viewerName,fromDate,toDate,result.events,teacherTimetable,committeeEvents,timetableChanges,timetableOverrides,attendanceContent,meals,todayMeals,Object.keys(sourceStatus).map(function(k){return [k,sourceStatus[k].state];})]));
   const allSourcesAvailable = Object.keys(sourceStatus).every(function(key) { return sourceStatus[key].state !== 'unavailable'; });
   if (allSourcesAvailable) {
-    try { if (sourceCacheEnabled_()) CacheService.getScriptCache().put(cacheKey, JSON.stringify(result), 60); } catch (ignore) {}
+    try { if (cacheAllowed) CacheService.getScriptCache().put(cacheKey, JSON.stringify(result), 60); } catch (ignore) {}
   }
   if(body.ifRevision===result.revision && allSourcesAvailable) return {notModified:true,revision:result.revision};
   return result;

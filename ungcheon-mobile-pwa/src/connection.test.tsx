@@ -55,7 +55,7 @@ describe('모바일 2주 자료 미리 받기', () => {
     return data
   }
   function periodRequests() {
-    return vi.mocked(loadDashboard).mock.calls.filter(([, , start, end]) => start === today && end === lastDay)
+    return vi.mocked(loadDashboard).mock.calls.filter(([, , start, end]) => start === '2026-11-16' && end === lastDay)
   }
   function periodWrites() {
     return vi.mocked(writeUserCache).mock.calls.filter(([, , key]) => key === scope)
@@ -79,7 +79,7 @@ describe('모바일 2주 자료 미리 받기', () => {
     const fortnight = deferred<DashboardPayload>()
     vi.mocked(loadDashboard).mockImplementation(async (_, __, start, end) => {
       if (start === today && end === today) return firstDay.promise
-      if (start === today && end === lastDay) return fortnight.promise
+      if (start === '2026-11-16' && end === lastDay) return fortnight.promise
       throw Error('unexpected date range')
     })
     const view = render(<App />)
@@ -97,7 +97,7 @@ describe('모바일 2주 자료 미리 받기', () => {
     expect(periodRequests()).toHaveLength(1)
     await act(async () => fortnight.resolve(periodFixture()))
     await waitFor(() => expect(periodWrites()).toHaveLength(1))
-    expect(await screen.findByText(/오프라인 일정 저장 완료/)).toHaveTextContent('11.21~12.04')
+    expect(await screen.findByText(/오프라인 일정 저장 완료/)).toHaveTextContent('11.16~12.04')
     expect(loadDashboard).toHaveBeenCalledTimes(2)
     expect(store.has(NAME + '/' + lastDay + '/' + lastDay)).toBe(false)
     view.unmount()
@@ -219,6 +219,8 @@ describe('모바일 연결 안정화 통합', () => {
     expect(screen.getByRole('button', { name: '다음 주 시간표' })).toBeDisabled()
     const scopes = vi.mocked(loadDashboard).mock.calls.map(([, , start, end]) => [start, end])
     expect(scopes).toContainEqual(['2026-11-09', '2026-11-15'])
+    expect(vi.mocked(loadDashboard).mock.calls.find(call => call[2] === '2026-11-09')?.[6]).toBe('timetable')
+    expect(screen.getByText(/학교 시간표에 현재 로그인한 이름으로 배정된 수업이 없습니다/)).toBeInTheDocument()
   })
 
   it('IndexedDB 저장 실패에도 최신 자료를 유지하고 네트워크 오류로 표시하지 않는다', async () => {

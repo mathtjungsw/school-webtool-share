@@ -484,13 +484,38 @@ test('one failing source does not fail other data or cache the partial result', 
 test('empty sources are empty, not unavailable', () => {
   const h = harness();
   h.rows.NEIS급식 = [];
-  h.rows.시간표 = [];
+  h.rows.시간표 = h.rows.시간표.filter(row => row.teacherName !== '테스트교사');
   const result = h.post(h.request());
   assert.equal(result.ok, true);
   assert.equal(result.data.sourceStatus.meals.state, 'empty');
   assert.equal(result.data.sourceStatus.timetable.state, 'empty');
   assert.equal(result.data.teacherTimetable, null);
   assert.equal(result.data.sourceStatus.meals.errorCode, undefined);
+});
+
+test('timetable view reads only three sources, keeps approvals, and isolates cache and revisions', () => {
+  const h = harness();
+  const full = h.post(h.request()).data;
+  const reads = [];
+  const load = h.context.mobileLoadSource_;
+  h.context.mobileLoadSource_ = (...args) => { reads.push(args[1]); return load(...args); };
+  const week = h.post(h.request({view:'timetable', ifRevision:full.revision})).data;
+  assert.deepEqual(reads, ['timetable', 'changes', 'overrides']);
+  for (const key of ['teacherTimetable','timetableChanges','timetableOverrides']) assert.deepEqual(week[key], full[key]);
+  assert.notEqual(week.revision, full.revision);
+  assert.equal(h.post(h.request({view:'timetable', ifRevision:week.revision})).data.notModified, true);
+  assert.equal(h.post(h.request({view:'timetable', accessToken:'invalid'})).ok, false);
+});
+
+test('missing school master is unavailable and retried after recovery', () => {
+  const h = harness();
+  const rows = h.rows.시간표;
+  h.rows.시간표 = [];
+  const request = h.request({view:'timetable'});
+  const failed = h.post(request).data;
+  assert.equal(failed.sourceStatus.timetable.state, 'unavailable');
+  h.rows.시간표 = rows;
+  assert.equal(h.post(request).data.sourceStatus.timetable.state, 'fresh');
 });
 
 test('cache keys include version, viewer, range and Korea date; responses report cache mode', () => {

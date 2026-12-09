@@ -46,7 +46,7 @@ function migrationCachedResource_(repo,config,head) {
 }
 function migrationPrimaryReader_(repo,config,document) {
   var root=(document||migrationPrimaryRoot_(repo,config)).data,loaded=Object.create(null);
-  return {root:root,revision:root.revision,resource:function(name){
+  return {root:root,revision:root.revision,mobileTimetableCacheScope:config.epoch+':'+root.revision,resource:function(name){
     var heads=root.resources.filter(function(h){return h.resource===name;});if(heads.length!==1)throw migrationError_('MIGRATION_RESOURCE_OUTSIDE_BASELINE');
     if(!loaded[name])loaded[name]=migrationCachedResource_(repo,config,heads[0]);
     return migrationDecode_(migrationEncode_(loaded[name]));

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { addDays, format } from 'date-fns'
+import { addDays, format, startOfWeek } from 'date-fns'
 import { isSessionExpiredError, loadDashboard, mergeDashboardWithCache, MOBILE_RESOURCE_KEYS } from './api'
 import { readUserCache, writeUserCache } from './cache'
 import { projectOfflineRange } from './offlineRange'
@@ -25,7 +25,7 @@ function complete(snapshot: DashboardPayload | null) {
   return MOBILE_RESOURCE_KEYS.every(key => sources?.[key]?.state === 'fresh' || sources?.[key]?.state === 'empty')
 }
 
-/** An exact, authenticated 14-day server response. Display projections must not reuse its revision for other ranges. */
+/** An authenticated snapshot covering this week and the next 13 days from first download. Display projections must not reuse its revision for other ranges. */
 export function useOfflineFortnight(session: OfflineSession | null, today: string, foregroundReady: boolean, onSessionExpired?: () => void) {
   const [state, setState] = useState<SnapshotState | null>(null)
   const active = useRef<{ retry: () => void; cancel: () => void } | null>(null)
@@ -36,6 +36,7 @@ export function useOfflineFortnight(session: OfflineSession | null, today: strin
   useEffect(() => {
     if (!name || !accessToken || !expiresAt || expiresAt <= Date.now()) return
     const account = { name, accessToken, expiresAt }
+    const monday = format(startOfWeek(new Date(today + 'T12:00:00'), {weekStartsOn: 1}), 'yyyy-MM-dd')
     const controller = new AbortController()
     let snapshot: DashboardPayload | null = null
     let initialized = false, foregroundSeen = false, running = false, needsSave = false
@@ -51,7 +52,7 @@ export function useOfflineFortnight(session: OfflineSession | null, today: strin
       foregroundSeen ||= latest.current.foregroundReady
       if (!initialized || !foregroundSeen) return
       const range = snapshot?.offlineRange
-      const covered = Boolean(range && range.from <= today && today <= range.to)
+      const covered = Boolean(range && range.from <= monday && today <= range.to)
       const alreadyComplete = covered && complete(snapshot)
       if (alreadyComplete && !needsSave) return
       running = true
@@ -68,7 +69,7 @@ export function useOfflineFortnight(session: OfflineSession | null, today: strin
         }
         if (!navigator.onLine) { publish(snapshot ? 'partial' : 'unavailable'); return }
         publish(snapshot ? 'partial' : 'loading')
-        const from = covered && range ? range.from : today
+        const from = covered && range ? range.from : monday
         const to = covered && range ? range.to : format(addDays(new Date(today + 'T12:00:00'), 13), 'yyyy-MM-dd')
         const previous = covered ? snapshot : null
         // A partial snapshot must fetch the missing sources, even if the other data is unchanged.
@@ -115,7 +116,7 @@ export function useOfflineFortnight(session: OfflineSession | null, today: strin
       const range = cached?.offlineRange
       if (cached?.bundle && range?.from && range.to) snapshot = cached
       initialized = true
-      publish(snapshot && range && range.from <= today && today <= range.to && complete(snapshot) ? 'ready' : snapshot ? 'partial' : 'idle')
+      publish(snapshot && range && range.from <= monday && today <= range.to && complete(snapshot) ? 'ready' : snapshot ? 'partial' : 'idle')
       requestRetry()
     })()
 

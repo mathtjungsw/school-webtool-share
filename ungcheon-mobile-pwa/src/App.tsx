@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronR
 import { addDays, format } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import { friendlyLoginError, isSessionExpiredError, loadAttendanceRoster, loadDashboard, markDashboardCached, mergeDashboardWithCache, MobileRequestTimeoutError, SESSION_EXPIRED_MESSAGE, verifyViewer } from './api'
-import { secureReadAction } from './api'
+import { secureReadAction, TIMETABLE_RESOURCE_KEYS } from './api'
 import { deleteUserCache, readUserCache, writeUserCache, upgradeDashboardCache } from './cache'
 import { attendanceEntryCounts, isSelfStudyEntry, summaryOnly } from './attendanceSummary'
 import { registerScheduleWorker } from './serviceWorker'
@@ -361,7 +361,8 @@ export default function App() {
   const loadedRange = useRef('')
   const start = view === 'today' ? selectedDate : view === 'next' ? range.nextWeek[0] : view === 'timetable' ? ymd(addDays(new Date(range.thisWeek[0]+'T12:00:00'), 7*weekOffset)) : range.thisWeek[0]
   const end = view === 'today' ? selectedDate : ymd(addDays(new Date(start+'T12:00:00'), 6))
-  const rangeKey = session ? [session.name, session.expiresAt, start, end].join('|') : ''
+  const timetableOnly = view === 'timetable'
+  const rangeKey = session ? [session.name, session.expiresAt, start, end, timetableOnly].join('|') : ''
   const prepared = useMemo(() => projectOfflineRange(fortnight.snapshot, start, end, today), [fortnight.snapshot, start, end, today])
   const preparedRef = useRef(prepared)
   preparedRef.current = prepared
@@ -402,11 +403,12 @@ export default function App() {
     lastRequest.current = { key, at: Date.now() }
     const copy = preparedRef.current
     const useRecentCopy = navigating && start !== today && copy && completeProjection(copy) &&
+      (!timetableOnly || Boolean(copy.data.bundle?.teacherTimetable)) &&
       Date.now() - Date.parse(copy.data.cachedAt) < 5 * 60 * 1000
     const useLocalOnly = !!useRecentCopy || !navigator.onLine
     setLoading(!useLocalOnly)
     // IndexedDB가 느리거나 차단되어도 API 요청은 즉시 시작한다.
-    const scope = start + '/' + end
+    const scope = (timetableOnly ? 'timetable/' : '') + start + '/' + end
     void readUserCache(name, scope).then(cached => {
       if (cached && (!dataRef.current || loadedRange.current !== key) && sequence === requestSequence.current && !controller.signal.aborted) {
         loadedRange.current = key; exactFromDevice.current = true; const marked = markDashboardCached(cached); dataRef.current = marked; setData(marked)
@@ -424,7 +426,7 @@ export default function App() {
       return preferredSnapshot(loadedRange.current === key ? dataRef.current : null, exactFromDevice.current, coveringSnapshot)
     }
     try {
-      const fresh = await loadDashboard(name, currentSession.accessToken, start, end, controller.signal, previousForRange())
+      const fresh = await loadDashboard(name, currentSession.accessToken, start, end, controller.signal, previousForRange(), timetableOnly ? 'timetable' : 'dashboard')
       if (sequence !== requestSequence.current) return
       const previous = previousForRange()
       loadedRange.current = key
@@ -433,7 +435,9 @@ export default function App() {
       if (additions.length) setNewKeys(current => [...new Set([...current, ...additions])])
       exactFromDevice.current = false; setData(merged); dataRef.current = merged
       setReadyToken(currentSession.accessToken)
-      const partial = Object.values(merged.bundle?.sourceStatus ?? {}).some(status => status.state === 'cached' || status.state === 'unavailable')
+      const statuses = merged.bundle?.sourceStatus ?? {}
+      const visibleStatuses = timetableOnly ? TIMETABLE_RESOURCE_KEYS.map(key => statuses[key]) : Object.values(statuses)
+      const partial = visibleStatuses.some(status => status?.state === 'cached' || status?.state === 'unavailable')
       setMessage(partial ? '일부 자료는 마지막 정상 조회 자료를 표시합니다.' : '')
       setOffline(false)
       setCacheWarning('')
@@ -455,7 +459,7 @@ export default function App() {
         activeRequest.current = null; requestController.current = null; setLoading(false)
       }
     }
-  }, [clearSession, start, end, today, rangeKey])
+  }, [clearSession, start, end, today, rangeKey, timetableOnly])
 
   useEffect(() => { if (session && !visualMode) void refresh(session.name, false, true) }, [session, refresh])
   useEffect(() => {
@@ -562,7 +566,12 @@ export default function App() {
   const scheduleStatus = summarizeStatus(data, ['weekly', 'creative', 'gateDuty', 'mealDuty', 'committee', 'changes'])
   const mealStatus = summarizeStatus(data, ['meals'], '자료 없음')
   const displayedWeek = Array.from({ length: 5 }, (_, index) => ymd(addDays(new Date(`${range.from}T12:00:00`), 7 + weekOffset * 7 + index)))
-  const weeklyPeriodCount = data ? Math.max(7, ...displayedWeek.map(date => timetableForDate(teacher, date, data.changes, session.name, data.bundle?.timetableOverrides ?? []).length)) : 7
+  const weekLessons = timetableOnly && data && teacher ? displayedWeek.map(date => timetableForDate(teacher, date, data.changes, session.name, data.bundle?.timetableOverrides ?? [])) : []
+  const weeklyPeriodCount = Math.max(7, ...weekLessons.map(lessons => lessons.length))
+  const baseStatus = resourceStatus(data, 'timetable')
+  const missingTeacherMessage = loading ? '교사 시간표를 확인하고 있습니다…'
+    : baseStatus.state === 'unavailable' || baseStatus.state === 'cached' ? '이 기기에서 내 시간표를 확인할 수 없습니다. 인터넷 연결 후 새로고침해 주세요.'
+    : '학교 시간표에 현재 로그인한 이름으로 배정된 수업이 없습니다.'
   const isNew = (event: MobileEvent) => newKeys.includes(eventFingerprint(event))
   const visibleNewCount = allEvents.filter(isNew).length
   const savedRange = fortnight.snapshot?.offlineRange
@@ -579,7 +588,7 @@ export default function App() {
     {(offline || message) && <div className="offline-note" aria-live="polite"><CloudOff size={16} /><span>{offline && data ? '연결이 불안정해 마지막 정상 조회 자료를 표시합니다.' : message || '오프라인입니다. 이 기간의 저장 자료를 확인해 주세요.'}</span></div>}
     {cacheWarning && <div className="offline-note" role="status"><AlertTriangle size={16} /><span>{cacheWarning}</span></div>}
     {fortnight.status !== 'idle' && <div className="offline-download" role="status"><Download size={15} /><span>{offlineLabels[fortnight.status]}{savedRange && <> · {savedRange.from.slice(5).replace('-', '.')}~{savedRange.to.slice(5).replace('-', '.')}</>}</span>{(fortnight.status === 'partial' || fortnight.status === 'unavailable') && <button onClick={fortnight.retry}>다시 받기</button>}</div>}
-    {data && <details className="data-health"><summary>자료 상태 · 시간표 <StatusBadge status={timetableStatus} /> <span>출처별 확인</span></summary><div className="resource-status-list">{(Object.keys(RESOURCE_LABELS) as MobileResourceKey[]).map(key => {
+    {data && <details className="data-health"><summary>자료 상태 · 시간표 <StatusBadge status={timetableStatus} /> <span>출처별 확인</span></summary><div className="resource-status-list">{(timetableOnly ? TIMETABLE_RESOURCE_KEYS : Object.keys(RESOURCE_LABELS) as MobileResourceKey[]).map(key => {
       const status = resourceStatus(data, key)
       return <div key={key}><b>{RESOURCE_LABELS[key]}</b><span className={`resource-state status-${status.state}`}>{status.state === 'fresh' ? '정상 조회' : status.state === 'empty' ? '등록 자료 없음' : status.state === 'cached' ? '이전 자료' : '확인 필요'}</span><small>정상 확인 {formatCheckedAt(status.lastSuccessAt)}{status.dataUpdatedAt && ` · 원본 갱신 ${formatCheckedAt(status.dataUpdatedAt)}`}{status.state === 'unavailable' && ` · 조회 시도 ${formatCheckedAt(status.lastAttemptAt)}`}</small></div>
     })}</div></details>}
@@ -593,7 +602,7 @@ export default function App() {
       {!data && offline && !loading && <div className="empty">이 기간에 저장된 자료가 없습니다. 인터넷 연결 후 다시 확인해 주세요.</div>}
       {data && view === 'today' && <>
         {selectedDate === today && <details className="focus-disclosure"><summary>현재·다음 수업 요약</summary><NowNextCard lessons={selectedLessons} events={selectedEvents} minuteOfDay={clock.minutes} /></details>}
-        <section className="panel timetable-primary"><div className="panel-title"><div className="panel-icon"><Clock3 size={17} /></div><div><p>{selectedDate === today ? 'TODAY' : 'DAY PREVIEW'}</p><h2>{selectedDate === today ? '오늘의 교사 시간표' : '선택한 날의 교사 시간표'}</h2></div><StatusBadge status={timetableStatus} /></div>{selectedSpecialDay && <p className="special-timetable-note" role="note">{selectedSpecialDay.message}</p>}<DailyTimeline lessons={selectedLessons} events={selectedEvents} attendance={selectedAttendanceSummaries} onOpenAttendance={openAttendance} onOpenEvent={setEventDetail} teacherFound={Boolean(teacher)} isNew={isNew} /></section>
+        <section className="panel timetable-primary"><div className="panel-title"><div className="panel-icon"><Clock3 size={17} /></div><div><p>{selectedDate === today ? 'TODAY' : 'DAY PREVIEW'}</p><h2>{selectedDate === today ? '오늘의 교사 시간표' : '선택한 날의 교사 시간표'}</h2></div><StatusBadge status={timetableStatus} /></div>{selectedSpecialDay && <p className="special-timetable-note" role="note">{selectedSpecialDay.message}</p>}{!teacher && baseStatus.state === 'unavailable' ? <p className="empty" role="status">{missingTeacherMessage}</p> : <DailyTimeline lessons={selectedLessons} events={selectedEvents} attendance={selectedAttendanceSummaries} onOpenAttendance={openAttendance} onOpenEvent={setEventDetail} teacherFound={Boolean(teacher)} isNew={isNew} />}</section>
         <section className="panel"><div className="panel-title"><div className="panel-icon secondary"><CalendarDays size={17} /></div><div><p>{selectedDate === today ? 'TODAY' : 'DAY PREVIEW'}</p><h2>{selectedDate === today ? '오늘 일정' : '선택한 날의 일정'}</h2></div><StatusBadge status={scheduleStatus} /></div><div className="event-list">{selectedEvents.map(event => <EventCard key={event.id} event={event} onOpen={setEventDetail} isNew={isNew(event)} />)}{!selectedEvents.length && <div className="empty">표시할 일정이 없습니다.</div>}</div></section>
         <div className="week-switch">{(['meals','attendance'] as const).filter(key=>(key==='meals' || selectedDate===today) && ['cached','unavailable'].includes(data.bundle?.sourceStatus?.[key]?.state ?? '')).map(key=><button key={key} disabled={!!retrying || loading || !navigator.onLine} onClick={()=>void retrySource(key)}>{key==='meals'?'급식':'출결 요약'} 다시 확인</button>)}</div>
         <MealPanel meals={selectedMeals} status={mealStatus} isToday={selectedDate === today} />
@@ -602,12 +611,12 @@ export default function App() {
         const dayEvents = allEvents.filter(event => event.date === date)
         return <section className={`day-panel ${date === today ? 'today' : ''}`} key={date}><div className="day-heading"><strong>{format(new Date(`${date}T12:00:00`), 'M.d')}</strong><span>{format(new Date(`${date}T12:00:00`), 'EEE', { locale: ko })}</span><i>{missingDay(date) ? '—' : dayEvents.length}</i></div><div className="event-list">{dayEvents.map(event => <EventCard key={event.id} event={event} onOpen={setEventDetail} isNew={isNew(event)} />)}{!dayEvents.length && <div className="empty compact">{missingDay(date) ? '오프라인 저장 범위 밖' : '일정 없음'}</div>}</div></section>
       })}</div>}
-      {data && view === 'timetable' && <section className="weekly-table"><div className="week-navigation"><button aria-label="이전 주 시간표" disabled={weekOffset <= -1} onClick={() => setWeekOffset(value => value - 1)}><ChevronLeft size={17} /></button><strong>{weekOffset === -1 ? '지난주' : weekOffset === 1 ? '다음 주' : '이번 주'} · {displayedWeek[0].slice(5)}~{displayedWeek[4].slice(5)}</strong><button aria-label="다음 주 시간표" disabled={weekOffset >= 1} onClick={() => setWeekOffset(value => value + 1)}><ChevronRight size={17} /></button><button onClick={() => setWeekOffset(0)}>이번 주</button></div><div className="week-grid header"><span>교시</span>{displayedWeek.map((date, index) => <strong key={date}>{DAYS[index]}<small>{date.slice(5)}</small>{getSpecialTimetableDay(date) && <small className="special-weekday">{getSpecialTimetableDay(date)!.sourceWeekday} 시간표</small>}</strong>)}</div>{Array.from({ length: weeklyPeriodCount }, (_, periodIndex) => <div className="week-grid" key={periodIndex}><span>{periodIndex + 1}</span>{displayedWeek.map(date => {
+      {data && view === 'timetable' && <section className="weekly-table"><div className="week-navigation"><button aria-label="이전 주 시간표" disabled={weekOffset <= -1} onClick={() => setWeekOffset(value => value - 1)}><ChevronLeft size={17} /></button><strong>{weekOffset === -1 ? '지난주' : weekOffset === 1 ? '다음 주' : '이번 주'} · {displayedWeek[0].slice(5)}~{displayedWeek[4].slice(5)}</strong><button aria-label="다음 주 시간표" disabled={weekOffset >= 1} onClick={() => setWeekOffset(value => value + 1)}><ChevronRight size={17} /></button><button onClick={() => setWeekOffset(0)}>이번 주</button></div>{!teacher ? <p className="empty" role="status">{missingTeacherMessage}</p> : <><div className="week-grid header"><span>교시</span>{displayedWeek.map((date, index) => <strong key={date}>{DAYS[index]}<small>{date.slice(5)}</small>{getSpecialTimetableDay(date) && <small className="special-weekday">{getSpecialTimetableDay(date)!.sourceWeekday} 시간표</small>}</strong>)}</div>{Array.from({ length: weeklyPeriodCount }, (_, periodIndex) => <div className="week-grid" key={periodIndex}><span>{periodIndex + 1}</span>{displayedWeek.map((date, dayIndex) => {
           if (missingDay(date)) return <div key={date} aria-label="오프라인 저장 범위 밖">{periodIndex === 0 ? '미저장' : '·'}</div>
-          const lesson = timetableForDate(teacher, date, data.changes, session.name, data.bundle?.timetableOverrides ?? [])[periodIndex]
+          const lesson = weekLessons[dayIndex]?.[periodIndex]
           const parsed = parseSlot(lesson?.value ?? '')
           return <div key={date} className={lesson?.changed ? 'changed' : ''}><strong>{parsed.subject || (lesson?.value ? parsed.className : '—')}</strong>{parsed.subject && <small>{parsed.className}</small>}{lesson?.note && <em>{lesson.note}</em>}</div>
-        })}</div>)}</section>}
+        })}</div>)}</>}</section>}
       {data?.cachedAt && <p className="updated-at">마지막 앱 조회 {format(new Date(data.cachedAt), 'M.d HH:mm')}</p>}
     </main>
     {eventDetail && <EventDetail event={eventDetail} onClose={() => setEventDetail(null)} />}

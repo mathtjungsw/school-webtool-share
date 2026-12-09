@@ -27,6 +27,7 @@ export function isSessionExpiredError(error: unknown): error is MobileSessionExp
   return error instanceof MobileSessionExpiredError
 }
 
+export const TIMETABLE_RESOURCE_KEYS: MobileResourceKey[] = ['timetable', 'changes', 'overrides']
 export const MOBILE_RESOURCE_KEYS: MobileResourceKey[] = ['weekly', 'creative', 'gateDuty', 'mealDuty', 'timetable', 'committee', 'changes', 'overrides', 'meals', 'attendance']
 
 export function friendlyLoginError(error: unknown) {
@@ -123,21 +124,26 @@ function normalizeBundle(bundle: MobileScheduleBundle): MobileScheduleBundle {
   return normalized
 }
 
-export async function loadDashboard(name: string, accessToken: string, fromDate: string, toDate: string, signal?: AbortSignal, previous?:DashboardPayload|null): Promise<DashboardPayload> {
+export async function loadDashboard(name: string, accessToken: string, fromDate: string, toDate: string, signal?: AbortSignal, previous?:DashboardPayload|null, view: 'dashboard' | 'timetable' = 'dashboard'): Promise<DashboardPayload> {
   const received = await secureReadAction<MobileScheduleBundle | {notModified:true;revision:string}>('getMobileScheduleBundle', {
-    viewerName: name, accessToken, fromDate, toDate, ifRevision:previous?.bundle?.revision,
+    viewerName: name, accessToken, fromDate, toDate, ...(view === 'timetable' ? {view} : {}), ifRevision:previous?.bundle?.revision,
   }, signal)
   if ('notModified' in received) {
     if (!previous?.bundle?.revision || previous.bundle.revision !== received.revision) throw Error('자료 버전을 다시 확인해 주세요.')
     const checkedAt = new Date().toISOString()
     const bundle = normalizeBundle(previous.bundle)
-    for (const key of MOBILE_RESOURCE_KEYS) {
+    for (const key of view === 'timetable' ? TIMETABLE_RESOURCE_KEYS : MOBILE_RESOURCE_KEYS) {
       const status = bundle.sourceStatus?.[key]
-      if (status) bundle.sourceStatus![key] = { ...status, state: status.itemCount ? 'fresh' : 'empty', mode: 'live', lastSuccessAt: checkedAt, lastAttemptAt: checkedAt }
+      if (status && status.state !== 'unavailable' && !status.errorCode) bundle.sourceStatus![key] = { ...status, state: status.itemCount ? 'fresh' : 'empty', mode: 'live', lastSuccessAt: checkedAt, lastAttemptAt: checkedAt }
     }
     return { ...previous, bundle, cachedAt: checkedAt }
   }
   const bundle = normalizeBundle(received)
+  if (view === 'timetable' && bundle.sourceStatus) {
+    for (const key of MOBILE_RESOURCE_KEYS) {
+      if (!TIMETABLE_RESOURCE_KEYS.includes(key)) bundle.sourceStatus[key] = { state: 'unavailable', lastAttemptAt: '', itemCount: 0 }
+    }
+  }
   return {
     timetable: bundle.teacherTimetable ? { version: 0, title: '교사 주간시간표', uploadedAt: bundle.sourceStatus?.timetable?.dataUpdatedAt || bundle.fetchedAt, teachers: [bundle.teacherTimetable] } : null,
     committees: { events: bundle.committeeEvents }, changes: bundle.timetableChanges,
