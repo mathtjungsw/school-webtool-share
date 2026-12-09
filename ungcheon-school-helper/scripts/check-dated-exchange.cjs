@@ -68,9 +68,10 @@ history.push({...second,targetTeacherName:'다',requesterName:'나',respondedAt:
 assert.throws(()=>context.cancelSchoolChangeInOrder_({id:'A',requesterName:'가'}),/나중에 승인/)
 assert.equal(writes,4)
 assert.equal(held,false)
-if (process.argv[2] && process.argv[3]) {
-  const privatePlan=JSON.parse(fs.readFileSync(process.argv[2],'utf8'))
-  const master=JSON.parse(fs.readFileSync(process.argv[3],'utf8'))
+if (process.argv[2] === '--stdin' || (process.argv[2] && process.argv[3])) {
+  const [privatePlan, master] = process.argv[2] === '--stdin'
+    ? JSON.parse(fs.readFileSync(0, 'utf8'))
+    : process.argv.slice(2,4).map(file => JSON.parse(fs.readFileSync(file,'utf8')))
   const attached=context.attachDatedTeacherPlans_(master,privatePlan)
   const overrides=context.datedPlanOverrides_(privatePlan)
   assert.equal(overrides.length,105)
