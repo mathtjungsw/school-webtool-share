@@ -140,8 +140,7 @@ let manifestInflight: Promise<SyncManifest | null> | null = null
 let manifestSupported: boolean | null = null
 let preloadInflight: Promise<void> | null = null
 let cacheGeneration = 0
-let persistentCacheHydrated = false
-let persistentCacheInflight: Promise<void> | null = null
+const diskReads = new Map<string, Promise<void>>()
 let persistentEntryCount = 0
 let backgroundSyncTimer: number | null = null
 let backgroundSyncRunning = false
@@ -212,7 +211,7 @@ function normalizeHubResourceData(resource: HubResource, data: unknown) {
 
 function notifyResource(resource: HubResource, data: unknown, cacheKey: string) {
   listeners.get(resource)?.forEach(listener => listener(data, cacheKey))
-  if (resource === 'timetableChanges') window.dispatchEvent(new Event('timetableChanges:updated'))
+  if (resource === 'timetableChanges') window.dispatchEvent(new CustomEvent('timetableChanges:updated', { detail: { cacheKey } }))
   if (resource === 'sharedNeis') window.dispatchEvent(new Event('sharedNeis:updated'))
 }
 
@@ -227,36 +226,29 @@ export function subscribeHubResource<T>(resource: HubResource, listener: (data: 
   }
 }
 
-async function hydratePersistentSchoolHubCache() {
-  if (persistentCacheHydrated) return
-  if (persistentCacheInflight) return persistentCacheInflight
+export function peekHubData<T>(key: string): T | undefined {
+  return sessionCache.get(key)?.data as T | undefined
+}
+
+function restoreHubEntry(key: string, resource: HubResource) {
+  if (sessionCache.has(key)) return
+  const pending = diskReads.get(key)
+  if (pending) return pending
   const generation = cacheGeneration
-  persistentCacheInflight = (async () => {
-    try {
-      const entries = await window.electron.schoolHubCacheGetAll()
-      if (generation !== cacheGeneration) return
-      for (const rawEntry of entries) {
-        const resource = rawEntry.resource as HubResource
-        if (!BACKGROUND_INTERVAL_MS[resource] || !rawEntry.cacheKey) continue
-        if (!hasTimetableSupplement(resource, rawEntry.data, rawEntry.revision || '')) continue
-        const data = normalizeHubResourceData(resource, rawEntry.data)
-        sessionCache.set(rawEntry.cacheKey, {
-          resource,
-          data,
-          revision: rawEntry.revision || revisionFromData(data),
-          signature: rawEntry.signature || dataSignature(data),
-          loadedAt: Number(rawEntry.loadedAt) || 0,
-        })
-      }
-      persistentEntryCount = entries.length
-    } catch {
-      persistentEntryCount = 0
-    } finally {
-      persistentCacheHydrated = true
-      persistentCacheInflight = null
-    }
-  })()
-  return persistentCacheInflight
+  const epoch = resourceEpoch.get(resource)
+  const read = window.electron.schoolHubCacheGet(key).then(saved => {
+    if (!saved || saved.cacheKey !== key || saved.resource !== resource || sessionCache.has(key) ||
+        generation !== cacheGeneration || epoch !== resourceEpoch.get(resource)) return
+    if (!hasTimetableSupplement(resource, saved.data, saved.revision)) return
+    const data = normalizeHubResourceData(resource, saved.data)
+    sessionCache.set(key, { resource, data, revision: saved.revision || revisionFromData(data),
+      signature: saved.signature || dataSignature(data), loadedAt: saved.loadedAt })
+    persistentEntryCount = Math.max(persistentEntryCount, sessionCache.size)
+  }).catch(() => { /* A missing local copy can be downloaded. */ }).finally(() => {
+    if (diskReads.get(key) === read) diskReads.delete(key)
+  })
+  diskReads.set(key, read)
+  return read
 }
 
 function persistCacheEntry(cacheKey: string, entry: CacheEntry) {
@@ -284,8 +276,8 @@ export function clearSchoolHubSessionCache() {
   manifestSupported = null
   preloadInflight = null
   resourceEpoch.clear()
-  persistentCacheHydrated = false
-  persistentCacheInflight = null
+  diskReads.clear()
+  persistentEntryCount = 0
   backgroundLastChecked.clear()
 }
 
@@ -293,7 +285,6 @@ export async function clearSchoolHubPersistentCache() {
   clearSchoolHubSessionCache()
   await window.electron.schoolHubCacheClear()
   persistentEntryCount = 0
-  persistentCacheHydrated = true
 }
 
 export function invalidateHubResource(resource: HubResource) {
@@ -483,6 +474,7 @@ async function revalidateCachedResource<T>(
   const entry = sessionCache.get(cacheKey)
   if (!entry) return
   const nextManifest = await refreshSyncManifest()
+  if (entry !== sessionCache.get(cacheKey)) return
   const serverRevision = nextManifest?.resources?.[resource] ?? ''
   if (serverRevision && entry.revision === serverRevision) {
     const checkedAt = Date.parse(nextManifest?.generatedAt ?? '') || manifestLoadedAt
@@ -504,14 +496,18 @@ async function cachedHubRequest<T>(
   request: Record<string, unknown>,
   force = false,
 ): Promise<T> {
-  await hydratePersistentSchoolHubCache()
+  const generation = cacheGeneration
+  await restoreHubEntry(cacheKey, resource)
+  if (generation !== cacheGeneration) throw Error('로그인 정보가 변경되었습니다.')
   const cached = sessionCache.get(cacheKey)
   if (cached && !force) {
     cached.request = request
     void revalidateCachedResource<T>(cacheKey, resource, request)
     return cached.data as T
   }
+  const epoch = resourceEpoch.get(resource)
   const nextManifest = await refreshSyncManifest(force)
+  if (generation !== cacheGeneration || epoch !== resourceEpoch.get(resource)) throw Error('로그인 또는 자료 버전이 변경되었습니다.')
   return fetchAndStore<T>(cacheKey, resource, request, nextManifest?.resources?.[resource] ?? '')
 }
 
@@ -812,7 +808,6 @@ export function preloadSchoolHubCache(viewerName = '') {
   if (preloadInflight) return preloadInflight
   let nextPreload: Promise<void>
   nextPreload = (async () => {
-    await hydratePersistentSchoolHubCache()
     const requests: Array<Promise<unknown>> = [
       listLinks(),
       listNotices(),
@@ -845,11 +840,12 @@ export function preloadSchoolHubCache(viewerName = '') {
 async function runSchoolHubBackgroundSync(viewerName: string) {
   if (backgroundSyncRunning) return
   backgroundSyncRunning = true
+  const generation = cacheGeneration
   try {
-    await hydratePersistentSchoolHubCache()
     await refreshSyncManifest()
     const now = Date.now()
     for (const resource of Object.keys(BACKGROUND_INTERVAL_MS) as HubResource[]) {
+      if (generation !== cacheGeneration) return
       const lastChecked = backgroundLastChecked.get(resource) ?? 0
       if (now - lastChecked < BACKGROUND_INTERVAL_MS[resource]) continue
       backgroundLastChecked.set(resource, now)
@@ -858,7 +854,7 @@ async function runSchoolHubBackgroundSync(viewerName: string) {
         revalidateCachedResource(cacheKey, resource, entry.request!),
       ))
     }
-    if (viewerName.trim()) void preloadSchoolHubCache(viewerName.trim())
+    if (generation === cacheGeneration && viewerName.trim()) void preloadSchoolHubCache(viewerName.trim())
   } finally {
     backgroundSyncRunning = false
   }

@@ -1,3 +1,4 @@
+import { useTimetableCopy } from '../services/useTimetableCopy'
 import ExchangeWeekPicker from '../components/timetable/ExchangeWeekPicker'
 import { buildExchangeWeek, exchangeCandidates, exchangeBlockReason } from '../services/datedExchange'
 import { weekDates } from '../services/teacherTimetableCalendar'
@@ -17,7 +18,7 @@ import { useAuthStore } from '../stores/authStore'
 import TeacherSchedulePreview from '../components/timetable/TeacherSchedulePreview'
 import TeacherTimetableWorkspace from '../components/timetable/TeacherTimetableWorkspace'
 import TimetablePlanEditor from '../components/timetable/TimetablePlanEditor'
-import { getSchoolTimetable, getSharedStaffRoster, getTimetableOverrides, replaceSchoolTimetable, subscribeHubResource } from '../services/schoolHub'
+import { getSchoolTimetable, getSharedStaffRoster, getTimetableOverrides, replaceSchoolTimetable } from '../services/schoolHub'
 import type { DailyTimetableOverride } from '../services/timetableOverrides'
 import { operatingSchoolTimetable } from '../services/schoolTimetable'
 import { localDateKey } from '../services/specialTimetableDays'
@@ -46,9 +47,8 @@ import {
 import {
   printTimetablePlan,
 } from '../services/timetablePlanDocument'
-import { applyTimetableChangeForRequester, cancelTimetableChange, createTimetableChange, listTimetableChanges, timetableChangeSummary, type TimetableChangeRequest } from '../services/timetableChanges'
+import { applyTimetableChangeForRequester, cancelTimetableChange, createTimetableChange, listTimetableChanges, timetableChangesKey, timetableChangeSummary, type TimetableChangeRequest } from '../services/timetableChanges'
 import type { TimetablePlanEntry } from '../services/timetablePlan'
-import type { SharedStaffRoster } from '../services/rosterAttendance'
 
 type ViewMode = 'exchange' | 'substitution' | 'common_free' | 'teacher_schedule' | 'manager_schedule' | 'daily_overrides' | 'plan'
 type PreviewSelection = {
@@ -57,79 +57,89 @@ type PreviewSelection = {
   partnerSlotIndex: number
 }
 
+const loadActiveOverrides = (force: boolean) => getTimetableOverrides(false, force)
+const noChanges: TimetableChangeRequest[] = []
+const noOverrides: DailyTimetableOverride[] = []
+
+function useExchangeWeek(viewer: string, monday: string, enabled: boolean) {
+  const friday = useMemo(() => weekDates(monday)[4], [monday])
+  const read = useCallback((force: boolean) => listTimetableChanges(viewer, monday, friday, true, force), [viewer, monday, friday])
+  return useTimetableCopy('timetableChanges', enabled && viewer ? timetableChangesKey(viewer, monday, friday, true) : null, read)
+}
+
 export default function TimetableSwapPage() {
   const config = useAppStore(state => state.config)
   const loggedInTeacherName = useAuthStore(state => state.teacherName)
   const isAdmin = useAdminStore(state => state.isAdmin)
   const adminPassword = useAdminStore(state => state.adminPassword)
-  const [rawTimetable, setTimetable] = useState<SchoolTimetable | null>(null)
+  const configured = Boolean(config.schoolHubUrl)
+  const viewer = loggedInTeacherName.trim() || config.teacherName?.trim() || ''
+  const tableCopy = useTimetableCopy('timetable', configured && viewer ? 'timetable' : null, getSchoolTimetable)
+  const overrideCopy = useTimetableCopy('timetableOverrides', configured && viewer ? 'timetableOverrides:active' : null, loadActiveOverrides)
+  const rawTimetable = tableCopy.data ?? null
+  const timetableOverrides = overrideCopy.data ?? noOverrides
   const today = localDateKey()
   const operatingTable = useMemo(() => operatingSchoolTimetable(rawTimetable, today), [rawTimetable, today])
-  const [teacherIndex, setTeacherIndex] = useState(0)
-  const [selectedSlot, setSelectedSlot] = useState<number | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [chosenTeacher, setChosenTeacher] = useState('')
+  const teacherIndex = Math.max(0, rawTimetable?.teachers.findIndex(t => t.name === (chosenTeacher || viewer)) ?? -1)
+  const [selection, setSelection] = useState<{teacher: string; slot: number; value: string} | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [viewMode, setViewMode] = useState<ViewMode>('exchange')
   const changeFocus = useChangeFocus()
   useEffect(() => { if (changeFocus) setViewMode('plan') }, [changeFocus])
-  const [commonFreeTeacherIndexes, setCommonFreeTeacherIndexes] = useState<number[]>([])
-  const [preview, setPreview] = useState<PreviewSelection | null>(null)
+  const [freeTeacherNames, setFreeTeacherNames] = useState<string[] | null>(null)
+  const commonFreeTeacherIndexes = useMemo(() => (freeTeacherNames ?? [viewer]).map(name =>
+    rawTimetable?.teachers.findIndex(t => t.name === name) ?? -1).filter(index => index >= 0), [freeTeacherNames, viewer, rawTimetable])
+  const setCommonFreeTeacherIndexes = (indices: number[]) => setFreeTeacherNames(indices.map(index => rawTimetable!.teachers[index].name))
+  const [previewChoice, choosePreview] = useState<{mode: PreviewSelection['mode']; teacher: string; partnerSlotIndex: number; value: string} | null>(null)
   const previewRegionRef = useRef<HTMLDivElement>(null)
   const [planDraft, setPlanDraft] = useState<TimetablePlanDraft>(() => createEmptyPlanDraft(config.teacherName))
   const [planLoaded, setPlanLoaded] = useState(false)
-  const [changeRequests, setChangeRequests] = useState<TimetableChangeRequest[]>([])
-  const [staffRoster, setStaffRoster] = useState<SharedStaffRoster | null>(null)
-  const [timetableOverrides, setTimetableOverrides] = useState<DailyTimetableOverride[]>([])
-  const configured = Boolean(config.schoolHubUrl)
+  const readPersonal = useCallback((force: boolean) => listTimetableChanges(viewer, '', '', false, force), [viewer])
+  const personal = useTimetableCopy('timetableChanges', configured && viewer ? timetableChangesKey(viewer) : null, readPersonal)
+  const changeRequests = personal.data ?? noChanges
+  const loadChangeRequests = personal.refresh
+  const rosterCopy = useTimetableCopy('staffRoster', configured && viewer ? 'staffRoster' : null, getSharedStaffRoster)
+  const staffRoster = rosterCopy.data ?? null
   const [ownWeek,setOwnWeek] = useState(() => weekDates(today)[0])
   const [otherWeek,setOtherWeek] = useState(() => weekDates(today)[0])
-  const [partnerFilter,setPartnerFilter] = useState('')
+  const [partnerName,setPartnerName] = useState('')
+  const partnerIndex = rawTimetable?.teachers.findIndex(t => t.name === partnerName) ?? -1
+  const partnerFilter = partnerIndex >= 0 && partnerIndex !== teacherIndex ? String(partnerIndex) : ''
   const [departureWeek,setDepartureWeek] = useState(false)
-  const [exchangeRefresh,refreshExchange] = useState(0)
-  const [weekChanges,setWeekChanges] = useState<{key:string; items:TimetableChangeRequest[]}|null>(null)
-  const [weekError,setWeekError] = useState('')
-  const weeksKey = [ownWeek,otherWeek].sort().join('/')
-  const viewer = loggedInTeacherName.trim() || config.teacherName?.trim() || ''
-  const dataKey = viewer + '/' + weeksKey
-  useEffect(() => {
-    if (viewMode !== 'exchange' || !viewer || !configured) return
-    let active = true
-    const starts = [...new Set(weeksKey.split('/'))]
-    const fetchWeeks = async (force:boolean) => {
-      setWeekChanges(null)
-      setWeekError('')
-      try {
-        const batches = await Promise.all(starts.map(start => listTimetableChanges(viewer,start,weekDates(start)[4],true,force)))
-        if (active) setWeekChanges({key:dataKey,items:[...new Map(batches.flat().map(item=>[item.id,item])).values()]})
-      } catch { if (active) setWeekError('승인된 수업 변경을 확인할 수 없습니다. 새로고침해 주세요.') }
-    }
-    void fetchWeeks(exchangeRefresh > 0)
-    const keys = new Set(starts.map(start=>'timetableChanges:'+viewer+':'+start+':'+weekDates(start)[4]+':school'))
-    const unsubscribe = subscribeHubResource<TimetableChangeRequest[]>('timetableChanges',(items,key)=>{
-      if (!keys.has(key)) return
-      const [, , from, to] = key.split(':')
-      setWeekChanges(current=>{
-        if (current?.key!==dataKey) return current
-        const retained = current.items.filter(item=> ![item.originalDate,item.replacementDate].some(date=>date>=from && date<=to))
-        return { key:dataKey, items:[...new Map([...retained,...items].map(item=>[item.id,item])).values()] }
-      })
-    })
-    return () => { active = false; unsubscribe() }
-  },[configured,viewer,viewMode,weeksKey,dataKey,exchangeRefresh])
-  useEffect(() => {
-    const reload = () => refreshExchange(n => n+1)
-    window.addEventListener('timetableChanges:updated',reload)
-    return () => window.removeEventListener('timetableChanges:updated',reload)
-  },[])
-  const confirmed = useMemo(() => weekChanges?.key === dataKey
-    ? [...weekChanges.items,...changeRequests.filter(item=>item.status==='pending')] : null,[weekChanges,dataKey,changeRequests])
-  const left = useMemo(() => viewMode === 'exchange' && rawTimetable && confirmed
-    ? buildExchangeWeek(rawTimetable,ownWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[viewMode,rawTimetable,ownWeek,confirmed,timetableOverrides])
-  const right = useMemo(() => left && ownWeek===otherWeek ? left : left && rawTimetable && confirmed
+  const exchange = viewMode === 'exchange' && configured
+  const ownChanges = useExchangeWeek(viewer, ownWeek, exchange)
+  const otherChanges = useExchangeWeek(viewer, otherWeek, exchange && ownWeek !== otherWeek)
+  const confirmed = useMemo(() => [...new Map([...(ownChanges.data ?? []), ...(otherChanges.data ?? []),
+    ...changeRequests.filter(item => item.status === 'pending')].map(item => [item.id, item])).values()],
+    [ownChanges.data, otherChanges.data, changeRequests])
+  const exchangeReady = ownChanges.data !== undefined && (ownWeek === otherWeek || otherChanges.data !== undefined)
+    && overrideCopy.data !== undefined && personal.data !== undefined
+  const weekError = ownChanges.error || otherChanges.error || overrideCopy.error || personal.error
+  const left = useMemo(() => exchange && rawTimetable
+    ? buildExchangeWeek(rawTimetable,ownWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[exchange,rawTimetable,ownWeek,confirmed,timetableOverrides])
+  const right = useMemo(() => left && ownWeek===otherWeek ? left : left && rawTimetable
     ? buildExchangeWeek(rawTimetable,otherWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[left,ownWeek,otherWeek,rawTimetable,confirmed,timetableOverrides])
   const timetable = viewMode==='exchange' ? left : operatingTable
+  const teacher = timetable?.teachers[teacherIndex]
+  const selectedSlot = teacher && selection && teacher.name === selection.teacher &&
+    teacher.slots[selection.slot]?.value === selection.value ? selection.slot : null
+  const setSelectedSlot = (slot: number | null) => setSelection(slot !== null && teacher
+    ? {teacher:teacher.name, slot, value:teacher.slots[slot].value} : null)
+  const partnerTable = viewMode === 'exchange' ? right : timetable
+  const previewIndex = previewChoice ? partnerTable?.teachers.findIndex(t => t.name === previewChoice.teacher) ?? -1 : -1
+  const preview = useMemo(() => previewChoice && selectedSlot !== null && previewIndex >= 0 &&
+    partnerTable?.teachers[previewIndex].slots[previewChoice.partnerSlotIndex]?.value === previewChoice.value
+    ? {mode:previewChoice.mode, teacherIndex:previewIndex, partnerSlotIndex:previewChoice.partnerSlotIndex} : null,
+    [previewChoice, selectedSlot, previewIndex, partnerTable])
+  const setPreview = (choice: PreviewSelection | null) => {
+    const partner = choice && partnerTable?.teachers[choice.teacherIndex]
+    choosePreview(choice && partner ? {mode:choice.mode, teacher:partner.name, partnerSlotIndex:choice.partnerSlotIndex,
+      value:partner.slots[choice.partnerSlotIndex].value} : null)
+  }
   const slotDate = (week:string,slot:number) => weekDates(week)[Math.floor(slot/PERIODS_PER_DAY)]
   const pickWeek = (value:string, mine:boolean) => {
     if (mine) {setOwnWeek(value);setSelectedSlot(null)} else setOtherWeek(value)
@@ -145,37 +155,20 @@ export default function TimetableSwapPage() {
     }
   }, [preview])
 
-  const load = useCallback(async () => {
-    if (!configured) return
-    setLoading(true)
-    setError('')
-    try {
-      const [next, overrides] = await Promise.all([getSchoolTimetable(), getTimetableOverrides(false)])
-      setTimetable(next)
-      setTimetableOverrides(overrides)
-      setSelectedSlot(null)
-      setPreview(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setLoading(false)
+  const refreshOwn = ownChanges.refresh, refreshOther = otherChanges.refresh
+  useEffect(() => {
+    const afterMutation = (event: Event) => {
+      if ((event as CustomEvent).detail?.cacheKey) return
+      void refreshOwn(); void refreshOther(); void loadChangeRequests()
     }
-  }, [configured])
-
-  useEffect(() => { load() }, [load])
-  useEffect(() => subscribeHubResource<SchoolTimetable | null>('timetable', data => {
-    setTimetable(data)
-    setSelectedSlot(null)
-    setPreview(null)
-  }), [])
-  useEffect(() => subscribeHubResource<DailyTimetableOverride[]>('timetableOverrides', (data,key) => { if (key==='timetableOverrides:active') setTimetableOverrides(data.filter(item => item.active)) }), [])
-
-  const loadStaffRoster = useCallback(async () => {
-    if (!configured) return setStaffRoster(null)
-    try { setStaffRoster(await getSharedStaffRoster()) } catch { setStaffRoster(null) }
-  }, [configured])
-  useEffect(() => { void loadStaffRoster() }, [loadStaffRoster])
-  useEffect(() => subscribeHubResource<SharedStaffRoster | null>('staffRoster', setStaffRoster), [])
+    window.addEventListener('timetableChanges:updated', afterMutation)
+    return () => window.removeEventListener('timetableChanges:updated', afterMutation)
+  }, [refreshOwn, refreshOther, loadChangeRequests])
+  const refresh = async () => {
+    setRefreshing(true)
+    try { await Promise.all([tableCopy.refresh(true), overrideCopy.refresh(true), refreshOwn(true), refreshOther(true), loadChangeRequests(true), rosterCopy.refresh()]) }
+    finally { setRefreshing(false) }
+  }
 
   useEffect(() => {
     loadTimetablePlanDraft(config.teacherName?.trim() || '').then(draft => {
@@ -183,13 +176,6 @@ export default function TimetableSwapPage() {
       setPlanLoaded(true)
     })
   }, [config.teacherName])
-
-  const loadChangeRequests = useCallback(async () => {
-    const name = config.teacherName?.trim()
-    if (!name || !configured) return setChangeRequests([])
-    try { setChangeRequests(await listTimetableChanges(name)) } catch { setChangeRequests([]) }
-  }, [config.teacherName, configured])
-  useEffect(() => { void loadChangeRequests(); const handler = () => void loadChangeRequests(); window.addEventListener('timetableChanges:updated', handler); return () => window.removeEventListener('timetableChanges:updated', handler) }, [loadChangeRequests])
 
   useEffect(() => {
     if (!planLoaded) return
@@ -199,23 +185,10 @@ export default function TimetableSwapPage() {
     return () => clearTimeout(timer)
   }, [planDraft, planLoaded])
 
-  useEffect(() => {
-    if (!rawTimetable?.teachers.length) return
-    const teacherName = config.teacherName?.trim()
-    if (!teacherName) return
-    const ownIndex = rawTimetable.teachers.findIndex(teacher =>
-      teacher.name === teacherName || teacher.label.startsWith(teacherName),
-    )
-    if (ownIndex >= 0) {
-      setTeacherIndex(ownIndex)
-      setCommonFreeTeacherIndexes(current => current.length ? current : [ownIndex])
-    }
-  }, [rawTimetable, config.teacherName])
-
   const candidates = useMemo(() => {
-    if (!left || !right || selectedSlot === null) return []
+    if (!exchangeReady || !left || !right || selectedSlot === null) return []
     return exchangeCandidates(left, right, teacherIndex, selectedSlot).filter(c => !partnerFilter || c.partnerTeacherIndex===Number(partnerFilter))
-  }, [left,right,teacherIndex,selectedSlot,partnerFilter])
+  }, [exchangeReady,left,right,teacherIndex,selectedSlot,partnerFilter])
 
   const candidateTargetSlots = useMemo(
     () => new Set(candidates.map(candidate => candidate.partnerSlotIndex)),
@@ -347,7 +320,7 @@ export default function TimetableSwapPage() {
         config.teacherName?.trim() || '관리자',
       )
       setSuccess(`시간표 ${result.version}차 업로드가 완료되었습니다.`)
-      await load()
+      await tableCopy.refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -367,8 +340,6 @@ export default function TimetableSwapPage() {
     )
   }
 
-  const teacher = timetable?.teachers[teacherIndex]
-
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-5 min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -382,8 +353,8 @@ export default function TimetableSwapPage() {
               <Upload size={14} /> {uploading ? '분석·업로드 중...' : '새 시간표 업로드'}
             </button>
           )}
-          <button onClick={() => { void load(); void loadStaffRoster(); refreshExchange(n=>n+1) }} disabled={loading} className="btn-ghost flex items-center gap-2">
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> 새로고침
+          <button onClick={() => void refresh()} disabled={refreshing} className="btn-ghost flex items-center gap-2">
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> 새로고침
           </button>
         </div>
       </header>
@@ -460,9 +431,10 @@ export default function TimetableSwapPage() {
       {viewMode==='exchange' && <>
         <div className="grid gap-3 md:grid-cols-2"><ExchangeWeekPicker label="내 수업 주" week={ownWeek} today={today} onChange={v=>pickWeek(v,true)} /><ExchangeWeekPicker label="상대 수업 주" week={otherWeek} today={today} onChange={v=>pickWeek(v,false)} /></div>
         {rawTimetable?.teachers[0]?.datedPlanDays && <TemporaryPlanSummary days={rawTimetable.teachers[0].datedPlanDays} weeks={[ownWeek,otherWeek]} />}
-        {!confirmed && <p role="status">{weekError || '선택한 주의 수업 변경을 확인하고 있습니다.'}</p>}
+        {!exchangeReady && <p role="status">{weekError ? '선택한 주의 변경 자료를 확인하지 못했습니다. 새로고침해 주세요.' : '선택한 주의 변경 자료를 확인하고 있습니다.'}{rawTimetable && ' 저장된 시간표를 먼저 표시합니다. 변경 자료가 준비되면 교환 후보가 표시됩니다.'}</p>}
       </>}
-      {viewMode !== 'plan' && !loading && !rawTimetable && (
+      {viewMode !== 'plan' && tableCopy.data === undefined && <p role="status">{tableCopy.error || 'PC에 저장된 교사 시간표를 확인하고 있습니다. 처음 이용할 때는 학교에서 내려받습니다.'}</p>}
+      {viewMode !== 'plan' && tableCopy.data === null && (
         <div className="card p-10 text-center">
           <Users size={34} className="mx-auto text-slate-600 mb-3" />
           <h2 className="font-semibold text-white">등록된 교사 시간표가 없습니다</h2>
@@ -473,7 +445,7 @@ export default function TimetableSwapPage() {
       )}
 
       {viewMode === 'daily_overrides' && isAdmin ? (
-        <TimetableOverrideManager adminPassword={adminPassword} updatedBy={loggedInTeacherName.trim() || '관리자'} onChanged={async () => { setTimetableOverrides(await getTimetableOverrides(false, true)) }} />
+        <TimetableOverrideManager adminPassword={adminPassword} updatedBy={loggedInTeacherName.trim() || '관리자'} onChanged={() => overrideCopy.refresh(true)} />
       ) : viewMode === 'plan' ? (planLoaded ? (<>
         <TimetablePlanEditor
           draft={planDraft}
@@ -508,9 +480,10 @@ export default function TimetableSwapPage() {
               교사 선택
               <select
                 className="input-field w-full mt-1"
+                aria-label="교사 선택"
                 value={teacherIndex}
                 onChange={event => {
-                  setTeacherIndex(Number(event.target.value))
+                  setChosenTeacher(timetable.teachers[Number(event.target.value)].name)
                   setSelectedSlot(null)
                   setPreview(null)
                 }}
@@ -523,7 +496,7 @@ export default function TimetableSwapPage() {
           </section>
 
           {viewMode==='exchange' && right && <label className="block text-sm font-semibold">상대 교사
-            <select aria-label="상대 교사" className="input-field ml-2" value={partnerFilter} onChange={e=>{setPartnerFilter(e.target.value);setPreview(null);setError('')}}>
+            <select aria-label="상대 교사" className="input-field ml-2" value={partnerFilter} onChange={e=>{setPartnerName(e.target.value ? right.teachers[Number(e.target.value)].name : '');setPreview(null);setError('')}}>
               <option value="">모든 교환 후보</option>{right.teachers.map((t,i)=>i!==teacherIndex && <option key={t.name} value={i}>{t.name}</option>)}
             </select></label>}
           <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
@@ -601,7 +574,7 @@ export default function TimetableSwapPage() {
             <div className="grid grid-cols-5 gap-1 mt-3">{TIMETABLE_DAYS.map((day,d)=><div key={day}>
               <p className="text-center text-xs">{right.dates[d].slice(5)} ({day})</p>
               {right.teachers[Number(partnerFilter)]?.slots.slice(d*7,d*7+7).map((slot,p)=>{
-                const j=d*7+p, reason=selectedSlot===null?'먼저 내 수업을 선택하세요.':exchangeBlockReason(left,right,teacherIndex,selectedSlot,Number(partnerFilter),j)
+                const j=d*7+p, reason=!exchangeReady?'선택한 주의 변경 자료를 확인해 주세요.':selectedSlot===null?'먼저 내 수업을 선택하세요.':exchangeBlockReason(left,right,teacherIndex,selectedSlot,Number(partnerFilter),j)
                 return <button type="button" key={p} className={clsx('w-full rounded border p-1 text-xs min-h-12',!reason && 'bg-emerald-100')} title={reason || '교환 가능'} onClick={()=>{
                   setError(reason ? '교환 불가 · '+reason : '');setPreview(reason ? null : {mode:'exchange',teacherIndex:Number(partnerFilter),partnerSlotIndex:j})
                 }}>{p+1}교시 · {oneLine(slot.value)||slot.badge||'공강'}{!reason && <strong className="block">교환 가능</strong>}</button>
@@ -631,7 +604,7 @@ export default function TimetableSwapPage() {
               <p className="text-sm text-slate-500 mt-4">
                 위 시간표에서 {viewMode === 'exchange' ? '교환하려는' : '대강이 필요한'} 수업을 선택하세요.
               </p>
-            ) : viewMode === 'exchange' && candidates.length === 0 ? (
+            ) : viewMode === 'exchange' && !exchangeReady ? (<p className="text-sm mt-4">변경 자료 확인 후 후보를 표시합니다.</p>) : viewMode === 'exchange' && candidates.length === 0 ? (
               <p className="text-sm text-slate-500 mt-4">서로 공강이고 같은 학급 수업을 담당하는 교환 후보가 없습니다.</p>
             ) : viewMode === 'substitution' && substitutionCandidates.length === 0 ? (
               <p className="text-sm text-slate-500 mt-4">해당 시간에 대강 가능한 공강 교사가 없습니다.</p>

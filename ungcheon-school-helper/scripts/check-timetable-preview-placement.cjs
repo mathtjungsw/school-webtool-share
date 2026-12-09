@@ -62,7 +62,7 @@ test('one preview sits immediately above the candidate teacher card selection, n
   assert.ok(ts.isJsxFragment(candidates.parent) || ts.isJsxElement(candidates.parent), 'Candidate parent must be JSX layout')
   const siblings = candidates.parent.children.filter(node => !ts.isJsxText(node) && !(ts.isJsxExpression(node) && !node.expression))
   assert.equal(siblings.indexOf(previewBlock) + 1, siblings.indexOf(candidates), 'Preview must be the immediately preceding visible block')
-  const teacherSelect = all(page, node => tag(node) === 'select' && calls(expression(node, 'onChange'), 'setTeacherIndex').length)[0]
+  const teacherSelect = all(page, node => tag(node) === 'select' && calls(expression(node, 'onChange'), 'setChosenTeacher').length)[0]
   assert.ok(teacherSelect && teacherSelect.getStart() < previewBlock.getStart(), 'Original teacher selector must stay above preview')
   let conditional = preview.parent
   while (conditional && !ts.isJsxExpression(conditional)) conditional = conditional.parent
@@ -123,12 +123,12 @@ test('simulation still selects exchange/substitution and forwards exact slot inp
 test('teacher, lesson and exchange/substitution tab changes reset stale preview', () => {
   const recorded = []
   const bindings = {
-    setTeacherIndex: value => recorded.push(['teacher', value]), setSelectedSlot: value => recorded.push(['slot', value]),
+    setChosenTeacher: value => recorded.push(['teacher', value]), timetable: {teachers: Array.from({length:7}, (_, i) => ({name:'teacher'+i}))}, setSelectedSlot: value => recorded.push(['slot', value]),
     setPreview: value => recorded.push(['preview', value]), setViewMode: value => recorded.push(['mode', value]), setError: () => {},
   }
-  const teacherSelect = all(page, node => tag(node) === 'select' && calls(expression(node, 'onChange'), 'setTeacherIndex').length)[0]
+  const teacherSelect = all(page, node => tag(node) === 'select' && calls(expression(node, 'onChange'), 'setChosenTeacher').length)[0]
   executable(expression(teacherSelect, 'onChange'), bindings)({ target: { value: '6' } })
-  assert.deepEqual(recorded.splice(0), [['teacher', 6], ['slot', null], ['preview', null]])
+  assert.deepEqual(recorded.splice(0), [['teacher', 'teacher6'], ['slot', null], ['preview', null]])
   const lessonButtons = all(page, node => tag(node) === 'button' && attr(node, 'onClick') && calls(expression(node, 'onClick'), 'setSelectedSlot').some(call => call.arguments[0]?.getText() === 'slotIndex'))
   assert.equal(lessonButtons.length, 1)
   executable(expression(lessonButtons[0], 'onClick'), { ...bindings, inlineCandidates: [], slot: { value: '수학', locked: false }, viewMode: 'exchange', slotIndex: 8 })()

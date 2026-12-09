@@ -84,6 +84,7 @@ declare global {
         roster: { ok: boolean; status: number; elapsedMs: number; version: number | null; error: string }
         tasks: { ok: boolean; status: number; elapsedMs: number; version: number | null; error: string }
       }>
+      schoolHubCacheGet: (key: string) => Promise<Awaited<ReturnType<Window['electron']['schoolHubCacheGetAll']>>[number] | null>
       schoolHubCacheGetAll: () => Promise<Array<{
         cacheKey: string
         resource: string

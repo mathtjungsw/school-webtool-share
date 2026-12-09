@@ -27,6 +27,7 @@ import {
   deletePersistentHubCacheResource,
   persistentHubCacheStatus,
   readPersistentHubCache,
+  readPersistentHubCacheEntry,
   writePersistentHubCache,
   type PersistentHubCacheEntry,
 } from './school-hub-cache'
@@ -1463,6 +1464,12 @@ ipcMain.handle('schoolHub:request', (event, payload: Record<string, unknown>) =>
   return request
 })
 ipcMain.handle('schoolHubCache:getAll', () => readPersistentHubCache())
+ipcMain.handle('schoolHubCache:get', async (event, key: string) => {
+  if (!trustedApp(event) || typeof key !== 'string' || !key || key.length > 500) throw Error('저장된 자료를 확인할 수 없습니다.')
+  const generation = staffAuth.sessionGeneration()
+  const entry = await readPersistentHubCacheEntry(key)
+  return staffAuth.snapshot().authenticated && generation === staffAuth.sessionGeneration() ? entry : null
+})
 ipcMain.handle('schoolHubCache:set', (_, entry: PersistentHubCacheEntry) => {
   if (!entry || typeof entry.cacheKey !== 'string' || typeof entry.resource !== 'string') {
     throw new Error('로컬 캐시 자료 형식이 올바르지 않습니다.')

@@ -11,9 +11,12 @@ export interface TimetableChangeRequest extends TimetablePlanEntry {
   requesterAppliedAt: string
 }
 
+export const timetableChangesKey = (viewerName: string, fromDate = '', toDate = '', includeSchool = false) =>
+  `timetableChanges:${viewerName}:${fromDate}:${toDate}:${includeSchool ? 'school' : 'user'}`
+
 export const listTimetableChanges = (viewerName: string, fromDate = '', toDate = '', includeSchool = false, force = false) =>
   cachedHubAction<TimetableChangeRequest[]>(
-    `timetableChanges:${viewerName}:${fromDate}:${toDate}:${includeSchool ? 'school' : 'user'}`,
+    timetableChangesKey(viewerName, fromDate, toDate, includeSchool),
     'timetableChanges',
     { action: 'listTimetableChanges', viewerName, fromDate, toDate, includeSchool },
     force,

@@ -7,12 +7,16 @@ import UpdateStatus from './components/UpdateStatus'
 import NoticeModal from './components/NoticeModal'
 import { clearSchoolHubSessionCache, preloadSchoolHubCache, startSchoolHubBackgroundSync } from './services/schoolHub'
 import { useAuthStore } from './stores/authStore'
+import { listTimetableChanges } from './services/timetableChanges'
+import { weekDates } from './services/teacherTimetableCalendar'
+import { schoolDate } from './services/schoolDate'
 import PilotLogin from './components/PilotLogin'
 import { startNeisSyncScheduler } from './services/sharedNeis'
 
 export default function App() {
   const { loadConfig, setUpdateAvailable, setUpdateDownloaded, setUpdateNone, setUpdateError, config } = useAppStore()
   const fetchNotices = useNoticeStore(s => s.fetchNotices)
+  const viewer = useAuthStore(state => state.teacherName)
   const authReady = useAuthStore(state => state.ready)
   const authenticated = useAuthStore(state => state.authenticated)
   const executiveExpiresAt = useAuthStore(state => state.executiveExpiresAt)
@@ -77,8 +81,10 @@ export default function App() {
 
   useEffect(() => {
     if (!authenticated || !config.schoolHubUrl) return
-    return startSchoolHubBackgroundSync(useAuthStore.getState().teacherName)
-  }, [authenticated, config.schoolHubUrl])
+    const dates = weekDates(schoolDate())
+    if (viewer) void listTimetableChanges(viewer, dates[0], dates[4], true).catch(() => undefined)
+    return startSchoolHubBackgroundSync(viewer)
+  }, [authenticated, config.schoolHubUrl, viewer])
 
   const ready = useAppStore.getState().isConfigLoaded && authReady
   if (!ready || !authenticated) {
@@ -105,7 +111,7 @@ export default function App() {
 
   return (
     <>
-      <Layout />
+      <Layout key={viewer} />
       <div className="fixed top-9 right-4 z-[95] max-w-xl"><UpdateStatus /></div>
       <NoticeModal />
     </>

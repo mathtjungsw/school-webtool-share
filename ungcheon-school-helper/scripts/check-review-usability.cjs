@@ -64,7 +64,7 @@ async function testCacheFreshness() {
   let failed = false
   class Clock extends Date { static now() { return now } }
   const electron = {
-    schoolHubCacheGetAll: async () => [], schoolHubCacheSet: async () => {},
+    schoolHubCacheGet: async () => null, schoolHubCacheSet: async () => {},
     schoolHubRequest: async req => req.action === 'getSyncManifest'
       ? { ok: true, data: { resources: { timetable: 'v:1' } } }
       : failed ? { ok: false, error: 'synthetic offline' }
@@ -91,4 +91,45 @@ async function testCacheFreshness() {
   count++
   console.log('PASS per-source freshness preserves failure and original manifest check time')
 }
-testCacheFreshness().then(() => console.log(count + ' usability regression groups passed')).catch(error => { console.error(error); process.exitCode = 1 })
+async function testLocalTimetable() {
+  const nextTurn = () => new Promise(resolve => setImmediate(resolve))
+  let allowManifest
+  const waiting = new Promise(resolve => { allowManifest = resolve })
+  const old = {version:1, teachers:[]}, updated = {version:2, teachers:[]}
+  const disk = new Map([['timetable',{cacheKey:'timetable', resource:'timetable', revision:'v:1', loadedAt:1, data:old}]])
+  const reads = [], requests = []
+  const electron = {
+    schoolHubCacheGet: async key => { reads.push(key); return disk.get(key) },
+    schoolHubCacheSet: async entry => { disk.set(entry.cacheKey, entry); return true },
+    schoolHubRequest: async req => {
+      requests.push(req.action)
+      if (req.action === 'getSyncManifest') return {ok:true, data:await waiting}
+      return {ok:true,data:updated}
+    },
+  }
+  const hub = bundle('src/services/schoolHub.ts', null, {window:{electron,dispatchEvent:()=>{}}, Event, console})
+  const values = await Promise.all([hub.getSchoolTimetable(),hub.getSchoolTimetable()])
+  assert.ok(values.every(value => value === old))
+  assert.deepEqual(reads, ['timetable'])
+  assert.deepEqual(requests, ['getSyncManifest'])
+  allowManifest({resources:{timetable:'v:2'}})
+  await nextTurn()
+  assert.deepEqual(requests, ['getSyncManifest','getTimetable'])
+  assert.equal(disk.get('timetable').data, updated)
+  assert.equal(await hub.getSchoolTimetable(), updated)
+  await nextTurn()
+  assert.deepEqual(requests, ['getSyncManifest','getTimetable'])
+
+  hub.clearSchoolHubSessionCache()
+  let finishDisk
+  electron.schoolHubCacheGet = () => new Promise(resolve => { finishDisk = resolve })
+  const oldSession = hub.getSchoolTimetable()
+  hub.clearSchoolHubSessionCache()
+  finishDisk(disk.get('timetable'))
+  await assert.rejects(oldSession, /로그인/)
+  assert.equal(hub.peekHubData('timetable'), undefined)
+  assert.equal(requests.length, 2)
+  count++
+  console.log('PASS scoped disk restore before network, coalesced checks, changed-only download and logout during restore')
+}
+testCacheFreshness().then(testLocalTimetable).then(() => console.log(count + ' usability regression groups passed')).catch(error => { console.error(error); process.exitCode = 1 })

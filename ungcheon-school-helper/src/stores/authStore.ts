@@ -35,7 +35,7 @@ function isFuture(value: unknown) {
   return Number.isFinite(timestamp) && timestamp > Date.now()
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   retryRequired: false,
   ready: false,
   authenticated: false,
@@ -48,8 +48,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   executiveExpiresAt: '',
 
   bootstrap: async () => {
-    try { const result = await window.preview.auth('restore'); if (result.authenticated) await useAppStore.getState().loadConfig(); set({ ready: true, retryRequired: !!result.retryRequired, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt }) }
-    catch { set({ ready: true, authenticated: false, teacherName: '', expiresAt: '' }) }
+    try {
+      const result = await window.preview.auth('restore')
+      const previous = get()
+      if (previous.authenticated && (!result.authenticated || previous.teacherName !== result.teacherName)) clearSchoolHubSessionCache()
+      if (result.authenticated) await useAppStore.getState().loadConfig()
+      set({ ready: true, retryRequired: !!result.retryRequired, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt })
+    }
+    catch { clearSchoolHubSessionCache(); set({ ready: true, authenticated: false, teacherName: '', expiresAt: '' }) }
   },
   login: async (name, password) => {
     set({ loading: true, error: '' })

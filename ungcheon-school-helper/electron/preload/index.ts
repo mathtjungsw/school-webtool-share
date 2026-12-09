@@ -162,6 +162,7 @@ contextBridge.exposeInMainWorld('electron', {
   schoolHubRequest: (request: Record<string, unknown>) =>
     ipcRenderer.invoke('schoolHub:request', request),
   schoolHubDiagnose: () => ipcRenderer.invoke('schoolHub:diagnose'),
+  schoolHubCacheGet: (key: string) => ipcRenderer.invoke('schoolHubCache:get', key),
   schoolHubCacheGetAll: () => ipcRenderer.invoke('schoolHubCache:getAll'),
   schoolHubCacheSet: (entry: unknown) => ipcRenderer.invoke('schoolHubCache:set', entry),
   schoolHubCacheDeleteResource: (resource: string) => ipcRenderer.invoke('schoolHubCache:deleteResource', resource),

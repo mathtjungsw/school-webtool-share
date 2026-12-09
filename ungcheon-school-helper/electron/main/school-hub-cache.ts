@@ -1,6 +1,7 @@
 import { app, safeStorage } from 'electron'
 import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
+import { readFile } from 'fs/promises'
 import { join } from 'path'
 
 export interface PersistentHubCacheEntry {
@@ -71,6 +72,16 @@ function pruneCacheFiles() {
   files.slice(MAX_ENTRY_COUNT).forEach(item => rmSync(item.path, { force: true }))
 }
 
+export async function readPersistentHubCacheEntry(key: string): Promise<PersistentHubCacheEntry | null> {
+  const path = cacheFile(key)
+  try {
+    const saved = JSON.parse(await readFile(path, 'utf8')) as DiskEnvelope
+    return saved.cacheKey === key ? decodeEnvelope(saved) : null
+  } catch {
+    return null
+  }
+}
+
 export function readPersistentHubCache(): PersistentHubCacheEntry[] {
   const entries: PersistentHubCacheEntry[] = []
   for (const name of readdirSync(cacheRoot()).filter(item => item.endsWith('.json'))) {
@@ -98,7 +109,7 @@ export function writePersistentHubCache(entry: PersistentHubCacheEntry) {
     cacheKey: entry.cacheKey,
     resource: entry.resource,
     revision: entry.revision || '',
-    signature: entry.signature || '',
+    signature: entry.signature === entry.revision ? entry.revision : '',
     loadedAt: Number(entry.loadedAt) || Date.now(),
     encrypted: true,
     payload: safeStorage.encryptString(json).toString('base64'),
@@ -106,7 +117,6 @@ export function writePersistentHubCache(entry: PersistentHubCacheEntry) {
   const target = cacheFile(entry.cacheKey)
   const temporary = `${target}.tmp`
   writeFileSync(temporary, JSON.stringify(envelope), 'utf8')
-  rmSync(target, { force: true })
   renameSync(temporary, target)
   pruneCacheFiles()
   return true
