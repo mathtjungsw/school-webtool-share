@@ -62,6 +62,7 @@ import {
   getSchoolTimetable,
   getTimetableOverrides,
   getWidgetAttendanceSummaries,
+  revalidateWidgetCache,
   listCommitteeState,
   listStaffChecklists,
   type CommitteeState,
@@ -852,7 +853,13 @@ export default function WidgetApp() {
   useEffect(() => {
     if (!auth.authenticated || !auth.teacherName) return;
     void refresh(false);
-    return window.preview.onSync(() => void refresh(false));
+    let active = true;
+    const off = window.preview.onSync(async () => {
+      const generation = remoteGenerationRef.current;
+      await revalidateWidgetCache();
+      if (active && generation === remoteGenerationRef.current) void refresh(false);
+    });
+    return () => { active = false; off(); };
   }, [auth.authenticated, auth.teacherName, refresh, today]);
 
   useEffect(() => {

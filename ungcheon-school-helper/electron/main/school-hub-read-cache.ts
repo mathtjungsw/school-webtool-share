@@ -1,5 +1,5 @@
 const readIntervals = {
-  getSyncManifest: 60_000,
+  getSyncManifest: 5 * 60_000,
   getWidgetAttendanceSummaries: 5 * 60_000,
 } as const
 

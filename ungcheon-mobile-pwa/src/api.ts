@@ -14,6 +14,11 @@ interface HubResponse<T> { ok: boolean; data?: T; error?: string; code?: string;
 
 export const MOBILE_REQUEST_TIMEOUT_MS = 35_000
 export const SESSION_EXPIRED_MESSAGE = '로그인이 만료되었습니다. 다시 로그인해 주세요.'
+export const QUOTA_MESSAGE = '학교 서버의 하루 외부 호출 한도에 도달했습니다. 한도가 풀린 뒤 다시 확인해 주세요.'
+
+export class MobileQuotaError extends Error {
+  constructor() { super(QUOTA_MESSAGE); this.name = 'MobileQuotaError' }
+}
 
 export class MobileSessionExpiredError extends Error {
   constructor() { super(SESSION_EXPIRED_MESSAGE); this.name = 'MobileSessionExpiredError' }
@@ -33,7 +38,7 @@ export const MOBILE_RESOURCE_KEYS: MobileResourceKey[] = ['weekly', 'creative', 
 export function friendlyLoginError(error: unknown) {
   const message = error instanceof Error ? error.message : ''
   if (isSessionExpiredError(error)) return SESSION_EXPIRED_MESSAGE
-  if (error instanceof MobileRequestTimeoutError) return error.message
+  if (error instanceof MobileRequestTimeoutError || error instanceof MobileQuotaError) return error.message
   if (/공통 비밀번호가 서버에 설정되지 않았/.test(message)) return '학교 로그인 서비스 설정을 확인해야 합니다. 관리자에게 알려 주세요.'
   if (/이름|비밀번호|명렬/.test(message)) return '이름 또는 공통 비밀번호가 올바르지 않습니다.'
   if (/허용되지 않는 요청/.test(message)) return '학교 로그인 서비스가 최신 상태가 아닙니다. 관리자에게 알려 주세요.'
@@ -61,6 +66,8 @@ export async function secureReadAction<T>(action: string, payload: Record<string
       const expired = result.code === 'MOBILE_SESSION_EXPIRED' || result.errorCode === 'MOBILE_SESSION_EXPIRED'
         || (action !== 'verifyMobileViewer' && /로그인.*(만료|유효기간)|세션.*만료/.test(result.error ?? ''))
       if (expired) throw new MobileSessionExpiredError()
+      // The deployed Apps Script currently returns this code in the error field.
+      if ([result.error, result.code, result.errorCode].includes('MIGRATION_URLFETCH_DAILY_QUOTA')) throw new MobileQuotaError()
       throw new Error(result.error || '학교 공유 자료를 불러오지 못했습니다.')
     }
     return result.data as T

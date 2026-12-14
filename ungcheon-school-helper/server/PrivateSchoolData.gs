@@ -113,6 +113,9 @@ function privateSchoolPublish_(group,data) {
 
 function privateSchoolManifest_(){
   const manifest=getSyncManifest_();
+  if (typeof migrationBackendContext_ !== 'undefined' && migrationBackendContext_ && migrationBackendContext_.manifestVersions) {
+    Object.assign(manifest.resources, migrationBackendContext_.manifestVersions());
+  }
   PRIVATE_SCHOOL_GROUPS_.forEach(function(group){
     const rev=privateSchoolRevision_(group);
     if(rev) manifest.resources[group]+=':'+rev;

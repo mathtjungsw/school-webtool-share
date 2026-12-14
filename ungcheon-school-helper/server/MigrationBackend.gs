@@ -74,12 +74,30 @@ function migrationSnapshotBook_(reader,bookId,writable) {
   }
   return {book:book,changed:function(){return Object.keys(dirty).sort().map(capture);},loaded:function(){return Object.keys(states).map(function(name){return states[name].item.resource;}).sort();}};
 }
+// Derive change markers from the already verified primary root. No extra document
+// reads and no user-specific content in a shared marker.
+function migrationManifestVersions_(reader) {
+  if (!reader.mobileTimetableCacheScope || !reader.root || !Array.isArray(reader.root.resources)) return {};
+  var heads = Object.create(null), versions = {};
+  reader.root.resources.forEach(function(h) { heads[h.resource] = h.digest; });
+  var groups = { links:['links'], notices:['notices'], featureRequests:['featureRequests'], committees:['committees','committeeEvents'] };
+  Object.keys(groups).forEach(function(group) {
+    var digests = groups[group].map(function(key) { return heads[key]; });
+    if (digests.every(function(d) { return /^[a-f0-9]{64}$/.test(d || ''); })) {
+      versions[group] = 'fs:' + migrationHash_([group, digests]);
+    }
+  });
+  return versions;
+}
 function migrationWithBackend_(reader,bookId,writable,callback) {
   if(migrationBackendContext_ || migrationTrackingContext_)throw migrationError_('MIGRATION_BACKEND_NESTED');
   if(reader.root && reader.root.sourceBookHash!==migrationHash_(bookId))throw migrationError_('MIGRATION_SOURCE_MISMATCH');
   var facade=migrationSnapshotBook_(reader,bookId,writable),previousRoute=migrationRouteActive_;
   migrationBackendContext_={book:facade.book,revision:reader.revision,mobileTimetableCacheScope:!writable && reader.mobileTimetableCacheScope || '',quotaBackup:reader.quotaBackup===true,properties:migrationBackendVersionProperties_(reader.root && reader.root.properties)};migrationRouteActive_=true;
-  try{return {response:callback(),captures:facade.changed(),loaded:facade.loaded(),properties:migrationBackendVersionProperties_(migrationBackendContext_.properties)};}
+  try{
+    if (!writable) migrationBackendContext_.manifestVersions = function() { return migrationManifestVersions_(reader); };
+    return {response:callback(),captures:facade.changed(),loaded:facade.loaded(),properties:migrationBackendVersionProperties_(migrationBackendContext_.properties)};
+  }
   finally{migrationBackendContext_=null;migrationRouteActive_=previousRoute;}
 }
 function migrationPreviewActionAllowed_(action,write) {

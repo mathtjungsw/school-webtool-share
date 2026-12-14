@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 93;
+const MOBILE_SERVICE_VERSION = 94;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,8 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v94',title:'학교 공유자료 조회 개선',body:'공지, 공유 링크, 기능 개선 요청, 위원회 자료는 변경된 항목만 다시 받습니다. PC와 모바일의 자동 확인 횟수를 줄이고 직접 새로고침은 그대로 유지합니다.',date:'2026-12-14'},
+  {key:'v1.1.58',title:'PC v1.1.58 · 자동 동기화 개선',body:'프로그램이나 위젯이 보이면 5분마다, 모두 숨기면 30분마다 변경 사항을 확인합니다. 급한 수업 변경은 새로고침으로 바로 확인할 수 있습니다.',date:'2026-12-14'},
   {key:'server-v93',title:'교사 시간표 업데이트 안내',body:'공유 서비스의 업데이트 내역에서 PC 1.1.57에 추가된 시간표 저장과 자동 갱신 안내를 확인할 수 있습니다.',date:'2026-12-10'},
   {key:'v1.1.57',title:'PC v1.1.57 · 수업 교환 시간표 먼저 보기',body:'수업 교환을 열면 이 PC에 저장한 교사 시간표부터 표시합니다. 뒤에서 최신 자료를 확인하며, 선택한 수업과 교환 후보가 여전히 유효하면 미리보기가 유지됩니다.',date:'2026-12-10'},
   {key:'server-v92',title:'수업 교환 시 공강 판정 수정',body:'교환 요청과 승인 시 해당 날짜의 실제 수업을 확인합니다. 공강에 남아 있던 원 시간표의 색상 제한을 해제했습니다.',date:'2026-12-09'},

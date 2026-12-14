@@ -134,6 +134,8 @@ const inflight = new Map<string, Promise<unknown>>()
 const listeners = new Map<HubResource, Set<CacheListener>>()
 const resourceEpoch = new Map<HubResource, number>()
 const MANIFEST_TTL_MS = 5_000
+const QUOTA_NOTICE = '학교 서버의 하루 외부 호출 한도에 도달했습니다. 한도가 풀린 뒤 다시 확인해 주세요.'
+let quotaRetryAt = 0
 let manifest: SyncManifest | null = null
 let manifestLoadedAt = 0
 let manifestInflight: Promise<SyncManifest | null> | null = null
@@ -161,10 +163,10 @@ const MUTATION_RESOURCE: Record<string, HubResource | undefined> = {
 }
 
 const BACKGROUND_INTERVAL_MS: Record<HubResource, number> = {
-  staffChecklists: 2 * 60_000,
-  committees: 2 * 60_000,
-  timetableChanges: 2 * 60_000,
-  timetableOverrides: 2 * 60_000,
+  staffChecklists: 5 * 60_000,
+  committees: 5 * 60_000,
+  timetableChanges: 5 * 60_000,
+  timetableOverrides: 5 * 60_000,
   timetable: 5 * 60_000,
   studentTimetable: 5 * 60_000,
   sharedNeis: 5 * 60_000,
@@ -267,6 +269,7 @@ function persistCacheEntry(cacheKey: string, entry: CacheEntry) {
 export function clearSchoolHubSessionCache() {
   PULLED_LESSONS_2026.length=0; HELP_CLASS_SCHEDULES.length=0
   cacheGeneration += 1
+  quotaRetryAt = 0
   sessionCache.clear()
   resourceFailures.clear()
   inflight.clear()
@@ -333,6 +336,9 @@ export async function hubRequest<T>(request: Record<string, unknown>): Promise<T
   const response = await window.electron.schoolHubRequest(outgoing) as HubResponse<T>
   if (!response?.ok) {
     const message = response?.error || '학교 공유 서비스 요청에 실패했습니다.'
+    if ([message, response?.code].includes('MIGRATION_URLFETCH_DAILY_QUOTA')) {
+      throw new Error(QUOTA_NOTICE)
+    }
     if (response?.code === 'LOCAL_ACTION_BLOCKED') throw new Error(message)
     const action = String(request.action ?? '')
     const needsServerUpdate = [
@@ -397,6 +403,7 @@ export async function hubRequest<T>(request: Record<string, unknown>): Promise<T
 }
 
 async function refreshSyncManifest(force = false): Promise<SyncManifest | null> {
+  if (!force && Date.now() < quotaRetryAt) return null
   if (manifestSupported === false) return null
   if (!force && manifest && Date.now() - manifestLoadedAt < MANIFEST_TTL_MS) return manifest
   if (manifestInflight) return manifestInflight
@@ -406,12 +413,14 @@ async function refreshSyncManifest(force = false): Promise<SyncManifest | null> 
     .then(next => {
       if (cacheGeneration !== generation || manifestInflight !== nextRequest) return null
       manifest = next
+      quotaRetryAt = 0
       manifestLoadedAt = Date.now()
       manifestSupported = true
       return next
     })
-    .catch(() => {
+    .catch(error => {
       if (cacheGeneration !== generation || manifestInflight !== nextRequest) return null
+      if (error instanceof Error && error.message === QUOTA_NOTICE) quotaRetryAt = Date.now() + 5 * 60_000
       manifestLoadedAt = 0
       return null
     })
@@ -475,6 +484,10 @@ async function revalidateCachedResource<T>(
   if (!entry) return
   const nextManifest = await refreshSyncManifest()
   if (entry !== sessionCache.get(cacheKey)) return
+  if (!nextManifest && Date.now() < quotaRetryAt) {
+    resourceFailures.set(cacheKey, { resource, at: Date.now() })
+    return
+  }
   const serverRevision = nextManifest?.resources?.[resource] ?? ''
   if (serverRevision && entry.revision === serverRevision) {
     const checkedAt = Date.parse(nextManifest?.generatedAt ?? '') || manifestLoadedAt
@@ -507,6 +520,7 @@ async function cachedHubRequest<T>(
   }
   const epoch = resourceEpoch.get(resource)
   const nextManifest = await refreshSyncManifest(force)
+  if (!nextManifest && Date.now() < quotaRetryAt) throw new Error(QUOTA_NOTICE)
   if (generation !== cacheGeneration || epoch !== resourceEpoch.get(resource)) throw Error('로그인 또는 자료 버전이 변경되었습니다.')
   return fetchAndStore<T>(cacheKey, resource, request, nextManifest?.resources?.[resource] ?? '')
 }
@@ -835,6 +849,18 @@ export function preloadSchoolHubCache(viewerName = '') {
   })
   preloadInflight = nextPreload
   return nextPreload
+}
+
+// Widget reads normally return the local copy immediately. On a scheduled tick
+// finish changed downloads first so the same tick displays them.
+export async function revalidateWidgetCache() {
+  const generation = cacheGeneration
+  const keys: HubResource[] = ['timetable', 'timetableChanges', 'sharedNeis', 'staffChecklists', 'committees', 'timetableOverrides']
+  await refreshSyncManifest()
+  if (generation !== cacheGeneration) return
+  await Promise.allSettled([...sessionCache.entries()]
+    .filter(([, entry]) => entry.request && keys.includes(entry.resource))
+    .map(([key, entry]) => inflight.get(key) ?? revalidateCachedResource(key, entry.resource, entry.request!)))
 }
 
 async function runSchoolHubBackgroundSync(viewerName: string) {

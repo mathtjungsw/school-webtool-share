@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { loadDashboard, MOBILE_RESOURCE_KEYS, MobileSessionExpiredError } from './api'
+import { loadDashboard, MOBILE_RESOURCE_KEYS, MobileQuotaError, MobileSessionExpiredError } from './api'
 import { readUserCache, writeUserCache } from './cache'
 import { useOfflineFortnight } from './useOfflineFortnight'
 import type { DashboardPayload, MobileResourceStatusMap } from './types'
@@ -25,6 +25,24 @@ beforeEach(() => {
   vi.mocked(loadDashboard).mockResolvedValue(response())
 })
 afterEach(cleanup)
+
+it('한도 초과 직후 앱 복귀와 재연결이 겹쳐도 14일 자료를 반복 요청하지 않는다', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.mocked(loadDashboard).mockRejectedValueOnce(new MobileQuotaError())
+    const { result, rerender } = renderHook(({ ready }) => useOfflineFortnight(account, from, ready), { initialProps: { ready: true } })
+    await waitFor(() => expect(result.current.status).toBe('unavailable'))
+    act(() => { window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('pageshow')) })
+    expect(loadDashboard).toHaveBeenCalledTimes(1)
+    rerender({ ready: false })
+    vi.setSystemTime(Date.now() + 900_001)
+    act(() => { window.dispatchEvent(new Event('online')) })
+    expect(loadDashboard).toHaveBeenCalledTimes(1)
+    rerender({ ready: true })
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(loadDashboard).toHaveBeenCalledTimes(2)
+  } finally { vi.useRealTimers() }
+})
 
 it('전면 조회 성공 후 14일을 한 번만 받아 고정 키에 저장한다', async () => {
   const { result, rerender } = renderHook(({ ready }) => useOfflineFortnight(account, from, ready), { initialProps:{ready:false} })

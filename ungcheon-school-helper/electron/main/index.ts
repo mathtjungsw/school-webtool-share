@@ -105,7 +105,9 @@ function syncWindows(force = false) {
   const windows = [mainWindow,widgetWindow].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
   const visible = windows.some(w=>w.isVisible() && !w.isMinimized())
   const elapsed = Date.now()-lastSync
-  if (elapsed < (force ? 250 : visible ? 30_000 : 300_000)) return
+  // Visibility events are automatic, not the user's manual refresh button.
+  // Returning from a long sleep checks immediately without polling on every restore.
+  if (elapsed < (visible || force ? 5 : 30) * 60_000) return
   lastSync = Date.now()
   windows.forEach(w=>w.webContents.send('schedule:sync'))
 }

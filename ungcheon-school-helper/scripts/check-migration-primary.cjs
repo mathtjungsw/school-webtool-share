@@ -22,6 +22,23 @@ function setup(seed){
   return {...f,repo,ref,config,prepared,cache,drain,activate,backup,returnToSheets,root:()=>f.ctx.migrationPrimaryRoot_(repo,f.ctx.migrationPrimaryConfig_()).data}
 }
 const create={action:'addLink',operationId:'synthetic-primary-create',department:'Test',title:'Synthetic',url:'https://example.com',registeredBy:'Synthetic Teacher'}
+test('primary change markers are stable per resource, including both committee tables',()=>{
+  const f=setup();f.activate()
+  new vm.Script(fs.readFileSync(path.join(__dirname,'../server/PrivateSchoolData.gs'),'utf8')).runInContext(f.ctx)
+  const read=()=>f.post({action:'getSyncManifest'}).data.resources
+  const before=read()
+  for(const key of ['links','notices','featureRequests','committees'])assert.match(before[key],/^fs:[a-f0-9]{64}$/)
+  assert.equal(f.post(create).ok,true)
+  const after=read()
+  assert.notEqual(after.links,before.links)
+  for(const key of ['notices','featureRequests','committees'])assert.equal(after[key],before[key])
+  for(const resource of ['committeeEvents','committees']){
+    const root=JSON.parse(JSON.stringify(f.root()))
+    root.resources.find(r=>r.resource===resource).digest='f'.repeat(64)
+    assert.notEqual(f.ctx.migrationManifestVersions_({mobileTimetableCacheScope:'fixture',root}).committees,after.committees)
+  }
+  assert.equal(Object.keys(f.ctx.migrationManifestVersions_({quotaBackup:true})).length,0)
+})
 test('cutover rejects early activation and incomplete parity; queued Sheets writer is fenced',()=>{
   const f=setup();assert.throws(()=>f.ctx.migrationFreezePrimarySource_(),e=>e.code==='MIGRATION_DRAIN_NOT_FINISHED')
   f.drain();assert.throws(()=>f.ctx.migrationActivatePrimary_(),e=>e.code==='MIGRATION_VERIFICATION_INCOMPLETE')

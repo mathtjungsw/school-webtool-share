@@ -47,19 +47,21 @@ async function checkSharedReads() {
   assert.equal(requests.length, 1, 'The two renderer windows share the same pending manifest request')
   now = 30_000
   assert.equal(await receive('widget', manifest), first)
-  now = 60_000
+  now = 299_999
+  assert.equal(await receive('widget', manifest), first)
+  now = 300_000
   const next = await receive('main', manifest)
-  assert.notEqual(next.serial, first.serial, 'Automatic manifest expires after 60 seconds')
+  assert.notEqual(next.serial, first.serial, 'Automatic manifest expires after 5 minutes')
   const updated = await receive('widget', { ...manifest, force: true })
   assert.notEqual(updated.serial, next.serial)
   assert.equal(requests.at(-1).force, undefined, 'Manifest force is local only')
   const summary = await receive('widget', attendance)
   await receive('main', { action: 'saveCommitteeMembers' })
   assert.notEqual((await receive('main', manifest)).serial, updated.serial, 'A write invalidates the shared manifest')
-  now = 359_999
+  now = 599_999
   assert.equal(await receive('widget', attendance), summary, 'Attendance never repeats on 30-second sync ticks')
   assert.equal(await receive('widget', { ...attendance, attendanceContextVersion: 'updated' }), summary)
-  now = 360_000
+  now = 600_000
   const newSummary = await receive('widget', attendance)
   assert.notEqual(newSummary.serial, summary.serial)
   const manual = await receive('widget', { ...attendance, force: true })

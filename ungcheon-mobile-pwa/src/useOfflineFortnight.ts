@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { addDays, format, startOfWeek } from 'date-fns'
-import { isSessionExpiredError, loadDashboard, mergeDashboardWithCache, MOBILE_RESOURCE_KEYS } from './api'
+import { isSessionExpiredError, loadDashboard, mergeDashboardWithCache, MobileQuotaError, MOBILE_RESOURCE_KEYS } from './api'
 import { readUserCache, writeUserCache } from './cache'
 import { projectOfflineRange } from './offlineRange'
 import type { DashboardPayload } from './types'
@@ -14,7 +14,7 @@ interface SnapshotState {
 }
 
 const scope = 'offline-fortnight'
-const retryInterval = 5 * 60 * 1000
+const retryInterval = 15 * 60 * 1000
 
 function sameSession(left: OfflineSession | null | undefined, right: OfflineSession | null) {
   return Boolean(left && right && left.name === right.name && left.accessToken === right.accessToken && left.expiresAt === right.expiresAt)
@@ -39,7 +39,8 @@ export function useOfflineFortnight(session: OfflineSession | null, today: strin
     const monday = format(startOfWeek(new Date(today + 'T12:00:00'), {weekStartsOn: 1}), 'yyyy-MM-dd')
     const controller = new AbortController()
     let snapshot: DashboardPayload | null = null
-    let initialized = false, foregroundSeen = false, running = false, needsSave = false
+    let initialized = false, running = false, needsSave = false
+    let quotaRetryAt = 0
     const valid = () => !controller.signal.aborted && latest.current.today === today &&
       sameSession(account, latest.current.session) && Date.now() < expiresAt
     const publish = (status: OfflineStatus) => {
@@ -49,8 +50,7 @@ export function useOfflineFortnight(session: OfflineSession | null, today: strin
 
     async function retry() {
       if (!valid() || running) return
-      foregroundSeen ||= latest.current.foregroundReady
-      if (!initialized || !foregroundSeen) return
+      if (!initialized || !latest.current.foregroundReady || Date.now() < quotaRetryAt) return
       const range = snapshot?.offlineRange
       const covered = Boolean(range && range.from <= monday && today <= range.to)
       const alreadyComplete = covered && complete(snapshot)
@@ -92,7 +92,10 @@ export function useOfflineFortnight(session: OfflineSession | null, today: strin
         if (isSessionExpiredError(error)) {
           cancel()
           latest.current.onSessionExpired?.()
-        } else publish(snapshot ? 'partial' : 'unavailable')
+        } else {
+          if (error instanceof MobileQuotaError) quotaRetryAt = Date.now() + retryInterval
+          publish(snapshot ? 'partial' : 'unavailable')
+        }
       } finally { running = false }
     }
 

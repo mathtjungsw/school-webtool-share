@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { friendlyLoginError, MobileQuotaError, QUOTA_MESSAGE } from './api'
 import { loadAttendanceRoster, MOBILE_REQUEST_TIMEOUT_MS, MobileRequestTimeoutError, MobileSessionExpiredError, SCHOOL_HUB_URL, secureReadAction } from './api'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 describe('모바일 API 전송 계약', () => {
+  it.each(['error', 'code', 'errorCode'])('서버의 %s 한도 오류는 로그인과 일정에서 동일하게 안내한다', async field => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: false, [field]: 'MIGRATION_URLFETCH_DAILY_QUOTA' }) }))
+    await expect(secureReadAction('getMobileScheduleBundle')).rejects.toBeInstanceOf(MobileQuotaError)
+    await expect(secureReadAction('verifyMobileViewer').catch(friendlyLoginError)).resolves.toBe(QUOTA_MESSAGE)
+  })
   it('18초에는 취소하지 않고 35초에 시간초과를 구분한다', async () => {
     vi.useFakeTimers()
     let usedSignal: AbortSignal | undefined

@@ -2,12 +2,12 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { loadDashboard, MobileSessionExpiredError, SESSION_EXPIRED_MESSAGE, verifyViewer } from './api'
+import { loadDashboard, MobileQuotaError, MobileSessionExpiredError, QUOTA_MESSAGE, SESSION_EXPIRED_MESSAGE, verifyViewer } from './api'
 import { deleteUserCache, readUserCache, writeUserCache } from './cache'
 import { schoolClock } from './domain'
 import type { DashboardPayload } from './types'
 
-vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), loadDashboard: vi.fn(), verifyViewer: vi.fn() }))
+vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), loadDashboard: vi.fn(), verifyViewer: vi.fn(), secureReadAction: async () => undefined }))
 vi.mock('./cache', () => ({ readUserCache: vi.fn(), writeUserCache: vi.fn(), deleteUserCache: vi.fn(), upgradeDashboardCache: vi.fn() }))
 
 const SESSION_KEY = 'ungcheon.mobile.session.v1'
@@ -174,7 +174,89 @@ describe('모바일 2주 자료 미리 받기', () => {
   })
 })
 
+describe('공유 서버 한도 초과', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-14T00:32:00Z'))
+    seedSession()
+    vi.mocked(loadDashboard).mockRejectedValue(new MobileQuotaError())
+  })
+
+  it('미확인을 0건으로 표시하지 않고, 복귀 시 중복 호출을 막고, 직접 새로고침으로 정상 복구한다', async () => {
+    render(<App />)
+    expect(await screen.findByText(QUOTA_MESSAGE)).toBeInTheDocument()
+    expect(screen.getAllByText('미확인')).toHaveLength(2)
+    expect(screen.queryByText(/네트워크 연결/)).not.toBeInTheDocument()
+    expect(deleteUserCache).not.toHaveBeenCalled()
+    vi.setSystemTime(Date.now() + 2000)
+    fireEvent(window, new Event('pageshow'))
+    fireEvent(document, new Event('visibilitychange'))
+    expect(loadDashboard).toHaveBeenCalledTimes(1)
+    vi.mocked(loadDashboard).mockResolvedValue(fixture())
+    fireEvent.click(screen.getByRole('button', { name: '새로고침' }))
+    expect(await screen.findByText('연결 검증 일정')).toBeInTheDocument()
+    expect(screen.queryByText(QUOTA_MESSAGE)).not.toBeInTheDocument()
+    expect(screen.queryByText('미확인')).not.toBeInTheDocument()
+    expect(dailyRequests()).toHaveLength(2)
+  })
+
+  it('월요일에 같은 계정의 주간 일정에서 해당 날짜만 뽑고 저장본을 덮어쓰지 않는다', async () => {
+    const weekly = fixture()
+    weekly.bundle!.events.push({ date: '2026-12-15', source: 'weekly', title: '다른 날', label: '주간계획' })
+    vi.mocked(readUserCache).mockImplementation(async (name, scope) =>
+      name === NAME && scope === '2026-12-14/2026-12-20' ? weekly : null)
+    render(<App />)
+    expect(await screen.findByText('연결 검증 일정')).toBeInTheDocument()
+    expect(screen.queryByText('다른 날')).not.toBeInTheDocument()
+    expect(screen.getByText(/하루 외부 호출 한도/)).toHaveTextContent('이전 자료')
+    expect(writeUserCache).not.toHaveBeenCalled()
+    expect(loadDashboard).toHaveBeenCalledTimes(1)
+  })
+
+  it('시간표만 저장된 경우 수업을 표시하고 일정은 미확인으로 유지한다', async () => {
+    const weekly = fixture()
+    const teacher = { name: NAME, label: NAME, load: '', slots: Array.from({ length: 35 }, (_, i) =>
+      ({ value: i === 0 ? '101 가상과목' : '', locked: false })) }
+    weekly.bundle!.events = []
+    weekly.bundle!.teacherTimetable = teacher
+    weekly.timetable = { version: 1, title: '모의 주간 시간표', teachers: [teacher], uploadedAt: weekly.cachedAt }
+    vi.mocked(readUserCache).mockImplementation(async (name, scope) =>
+      name === NAME && scope === 'timetable/2026-12-14/2026-12-20' ? weekly : null)
+    render(<App />)
+    expect(await screen.findByText(/가상과목/)).toBeInTheDocument()
+    expect(screen.getByText('미확인')).toBeInTheDocument()
+    expect(screen.getByText('일정 자료를 확인하지 못했습니다.')).toBeInTheDocument()
+    expect(loadDashboard).toHaveBeenCalledTimes(1)
+  })
+
+  it('로그아웃 후 늦게 읽힌 주간 자료는 표시하지 않는다', async () => {
+    const weekly = deferred<DashboardPayload>()
+    vi.mocked(readUserCache).mockImplementation(async (_, scope) =>
+      scope === '2026-12-14/2026-12-20' ? weekly.promise : null)
+    render(<App />)
+    await waitFor(() => expect(readUserCache).toHaveBeenCalledWith(NAME, '2026-12-14/2026-12-20'))
+    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+    await act(async () => weekly.resolve(fixture()))
+    expect(screen.queryByText('연결 검증 일정')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('교직원 이름')).toBeInTheDocument()
+  })
+})
+
 describe('모바일 연결 안정화 통합', () => {
+  it('정상 조회한 뒤 같은 화면 복귀는 15분 동안 생략하고, 이후에 한 번만 갱신한다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-14T01:00:00Z'))
+    seedSession()
+    render(<App />)
+    await screen.findByText('연결 검증 일정')
+    vi.setSystemTime(Date.now() + 899_999)
+    fireEvent(window, new Event('pageshow'))
+    fireEvent(document, new Event('visibilitychange'))
+    expect(dailyRequests()).toHaveLength(1)
+    vi.setSystemTime(Date.now() + 1)
+    await act(async () => { fireEvent(window, new Event('pageshow')); fireEvent(document, new Event('visibilitychange')) })
+    expect(dailyRequests()).toHaveLength(2)
+  })
   it('일정 상세를 열어 둔 상태에서 다른 탭이 계정을 바꾸면 이전 계정의 팝업을 닫는다', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name:'연결 검증 일정' }))

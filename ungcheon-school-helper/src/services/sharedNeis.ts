@@ -241,27 +241,37 @@ export function getSharedNeisSnapshot(force = false) {
 
 export function startNeisSyncScheduler(getConfig: () => AppConfig) {
   if (schedulerTimer !== null) window.clearInterval(schedulerTimer)
+  let pending = false
+  let stopped = false
+  let nextStatusCheck = 0
   const check = async () => {
+    if (stopped || pending || Date.now() < nextStatusCheck) return
     const now = new Date()
     if (now.getHours() < 13) return
     const config = getConfig()
     if (!config.neisApiKey?.trim() || !config.schoolHubUrl?.trim()) return
     const today = localYmd(now)
-    const lastSuccess = String(await window.electron.configGet(LAST_SUCCESS_DAY_KEY) ?? '')
-    if (lastSuccess === today) return
-    const lastAttemptValue = String(await window.electron.configGet(LAST_ATTEMPT_AT_KEY) ?? '')
-    const lastAttempt = Date.parse(lastAttemptValue)
-    if (Number.isFinite(lastAttempt) && Date.now() - lastAttempt < 10 * 60_000) return
+    pending = true
     try {
+      const lastSuccess = String(await window.electron.configGet(LAST_SUCCESS_DAY_KEY) ?? '')
+      if (lastSuccess === today) return
+      const lastAttempt = Date.parse(String(await window.electron.configGet(LAST_ATTEMPT_AT_KEY) ?? ''))
+      if (Number.isFinite(lastAttempt) && Date.now() - lastAttempt < 10 * 60_000) return
+      // Only the registered PC holds a sync token. Still check revocation on the server.
+      if (!await getSyncToken() || stopped) return
+      nextStatusCheck = Date.now() + 10 * 60_000
       const status = await getNeisSyncStatus()
-      if (status.isThisDevice) await runNeisSync(config)
+      if (!stopped && status.isThisDevice) await runNeisSync(config)
     } catch {
       // 자동 재시도는 10분 간격으로 수행하며 기존 공용 자료는 유지합니다.
+    } finally {
+      pending = false
     }
   }
   void check()
   schedulerTimer = window.setInterval(() => void check(), 60_000)
   return () => {
+    stopped = true
     if (schedulerTimer !== null) window.clearInterval(schedulerTimer)
     schedulerTimer = null
   }
