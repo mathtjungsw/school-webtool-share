@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 95;
+const MOBILE_SERVICE_VERSION = 96;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,7 +361,9 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v96',title:'공유자료 변경 확인 연결 완료',body:'PC 자동 확인과 모바일 주간 시간표에 적용했습니다. 직접 연결이 어려울 때는 기존 방식으로 확인합니다.',date:'2026-12-14'},
   {key:'server-v95',title:'공유자료 변경 확인',body:'지원하는 기기에서는 로그인 후 Firebase에서 변경 여부를 확인합니다. 새 자료가 있으면 기존 권한으로 다시 조회합니다.',date:'2026-12-14'},
+  {key:'v1.1.59',title:'PC v1.1.59 · 공유자료 자동 확인 개선',body:'같은 자료를 반복해서 불러오는 횟수를 줄였습니다. 직접 새로고침을 누르면 기존 서버에서 다시 확인합니다.',date:'2026-12-14'},
   {key:'server-v94',title:'학교 공유자료 조회 개선',body:'공지, 공유 링크, 기능 개선 요청, 위원회 자료는 변경된 항목만 다시 받습니다. PC와 모바일의 자동 확인 횟수를 줄이고 직접 새로고침은 그대로 유지합니다.',date:'2026-12-14'},
   {key:'v1.1.58',title:'PC v1.1.58 · 자동 동기화 개선',body:'프로그램이나 위젯이 보이면 5분마다, 모두 숨기면 30분마다 변경 사항을 확인합니다. 급한 수업 변경은 새로고침으로 바로 확인할 수 있습니다.',date:'2026-12-14'},
   {key:'server-v93',title:'교사 시간표 업데이트 안내',body:'공유 서비스의 업데이트 내역에서 PC 1.1.57에 추가된 시간표 저장과 자동 갱신 안내를 확인할 수 있습니다.',date:'2026-12-10'},
@@ -1005,6 +1007,8 @@ function doPost(e) {
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = String(body.action || '');
+    // Retired one-time marker transfer. Permanently reject replays without any side effects.
+    if (action === 'activateMarker1195') return json_({ok:false});
     const attendanceAction = ['attendanceInfo','attendanceOptions','attendanceBoard','attendanceRecord','attendanceLeadership','attendanceExport'].indexOf(action) >= 0;
     if (attendanceAction && !body.staffToken && (!body.viewerName || !body.accessToken)) throw Error('로그인 후 이용해 주세요.');
 
