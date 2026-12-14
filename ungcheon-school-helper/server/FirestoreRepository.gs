@@ -188,6 +188,10 @@ function migrationRepository_(config, transport) {
         var result = { update: { name: documentName(write.path), fields: fields } };
         if (write.updateTime) result.currentDocument = { updateTime: write.updateTime };
         else if (write.createOnly === true) result.currentDocument = { exists: false };
+        // A marker upsert is valid only in the same atomic commit as a CAS of its parent revision.
+        else if (write.syncSignal === true && write.path === 'syncSignals/current' &&
+          Object.keys(write.data).length === 1 && /^[a-f0-9]{64}$/.test(write.data.stamp) &&
+          writes.some(function(w){return /^primaryEpochs\/[a-f0-9]{64}$/.test(w.path) && w.updateTime && w.data.syncStamp === write.data.stamp;})) {}
         else throw migrationError_('MIGRATION_PRECONDITION_REQUIRED');
         return result;
       }) };

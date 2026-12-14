@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronR
 import { addDays, format } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import { friendlyLoginError, isSessionExpiredError, loadAttendanceRoster, loadDashboard, markDashboardCached, mergeDashboardWithCache, MobileRequestTimeoutError, SESSION_EXPIRED_MESSAGE, verifyViewer } from './api'
-import { MobileQuotaError, QUOTA_MESSAGE, secureReadAction, TIMETABLE_RESOURCE_KEYS } from './api'
+import { clearDirectSession, MobileQuotaError, QUOTA_MESSAGE, secureReadAction, TIMETABLE_RESOURCE_KEYS } from './api'
 import { readSavedDay } from './savedWeek'
 import { deleteUserCache, readUserCache, writeUserCache, upgradeDashboardCache } from './cache'
 import { attendanceEntryCounts, isSelfStudyEntry, summaryOnly } from './attendanceSummary'
@@ -329,6 +329,7 @@ export default function App() {
   const clearSession = useCallback((notice = '', removeStored = true) => {
     const name = sessionRef.current?.name ?? ''
     cancelFortnight.current()
+    clearDirectSession()
     setReadyToken('')
     ++requestSequence.current
     requestController.current?.abort()
@@ -451,7 +452,7 @@ export default function App() {
       return preferredSnapshot(loadedRange.current === key ? dataRef.current : null, exactFromDevice.current, coveringSnapshot)
     }
     try {
-      const fresh = await loadDashboard(name, currentSession.accessToken, start, end, controller.signal, previousForRange(), timetableOnly ? 'timetable' : 'dashboard')
+      const fresh = await loadDashboard(name, currentSession.accessToken, start, end, controller.signal, previousForRange(), timetableOnly ? 'timetable' : 'dashboard', !silent && !navigating)
       if (sequence !== requestSequence.current) return
       quotaRetryAt.current = 0
       setSavedDay(null)

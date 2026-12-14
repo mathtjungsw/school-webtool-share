@@ -46,7 +46,7 @@ function migrationCachedResource_(repo,config,head) {
 }
 function migrationPrimaryReader_(repo,config,document) {
   var root=(document||migrationPrimaryRoot_(repo,config)).data,loaded=Object.create(null);
-  return {root:root,revision:root.revision,mobileTimetableCacheScope:config.epoch+':'+root.revision,resource:function(name){
+  return {root:root,revision:root.revision,syncStamp:root.syncStamp,mobileTimetableCacheScope:config.epoch+':'+root.revision,resource:function(name){
     var heads=root.resources.filter(function(h){return h.resource===name;});if(heads.length!==1)throw migrationError_('MIGRATION_RESOURCE_OUTSIDE_BASELINE');
     if(!loaded[name])loaded[name]=migrationCachedResource_(repo,config,heads[0]);
     return migrationDecode_(migrationEncode_(loaded[name]));
@@ -152,6 +152,10 @@ function migrationPrimaryWrite_(repo,c,body,callback) {
   var receipt={schemaVersion:1,intent:intent,accessMode:authorization.accessMode,revision:revision,responseText:text};
   var writes=[{path:path,data:next,updateTime:root.updateTime},{path:receiptPath,data:receipt,createOnly:true},
     {path:path+'/primaryCommits/'+String(revision),data:{schemaVersion:1,revision:revision,previousRevision:root.data.revision,resources:heads,properties:output.properties,operationKey:intent.operationKey},createOnly:true}];
+  if (root.data.syncStamp || (typeof syncHintEnabled_ === 'function' && syncHintEnabled_(c))) {
+    next.syncStamp = migrationHash_([c.epoch,revision,Utilities.getUuid()]);
+    writes.push({path:'syncSignals/current',data:{stamp:next.syncStamp},syncSignal:true});
+  }
   // A new authoritative revision invalidates any previous read-only attestation,
   // even when the commit succeeds and its response is lost.
   var properties=PropertiesService.getScriptProperties(),backupKey=migrationQuotaBackupKey_();

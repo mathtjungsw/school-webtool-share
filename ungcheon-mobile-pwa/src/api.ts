@@ -10,7 +10,10 @@ import { summaryOnly } from './attendanceSummary'
 
 export const SCHOOL_HUB_URL = import.meta.env.MODE === 'preview' ? '/mobile-api' : 'https://script.google.com/macros/s/AKfycbwFiXk0fxkJSy2Mk17BPKblEARQZYdAUzP6JDtpbV_Qj203xHGWqxnBqSaWaWJYDOyu4w/exec'
 
-interface HubResponse<T> { ok: boolean; data?: T; error?: string; code?: string; errorCode?: string }
+import { createDirectCheck, type DirectHint } from '../../ungcheon-school-helper/electron/main/direct-sync'
+interface HubResponse<T> { ok: boolean; data?: T; error?: string; code?: string; errorCode?: string; direct?: DirectHint }
+const mobileSignal = createDirectCheck()
+export function clearDirectSession() { mobileSignal.clear() }
 
 export const MOBILE_REQUEST_TIMEOUT_MS = 35_000
 export const SESSION_EXPIRED_MESSAGE = '로그인이 만료되었습니다. 다시 로그인해 주세요.'
@@ -46,7 +49,7 @@ export function friendlyLoginError(error: unknown) {
   return '로그인 정보를 확인하지 못했습니다. 네트워크 연결을 확인해 주세요.'
 }
 
-export async function secureReadAction<T>(action: string, payload: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
+export async function secureReadAction<T>(action: string, payload: Record<string, unknown> = {}, signal?: AbortSignal, onHint?: (hint?: DirectHint)=>void): Promise<T> {
   if (!['verifyMobileViewer', 'logoutMobileViewer','getMobileResource', 'getMobileScheduleBundle', 'getMobileAttendanceRoster'].includes(action)) throw new Error('허용되지 않는 모바일 조회입니다.')
   const controller = new AbortController()
   let timedOut = false
@@ -70,6 +73,7 @@ export async function secureReadAction<T>(action: string, payload: Record<string
       if ([result.error, result.code, result.errorCode].includes('MIGRATION_URLFETCH_DAILY_QUOTA')) throw new MobileQuotaError()
       throw new Error(result.error || '학교 공유 자료를 불러오지 못했습니다.')
     }
+    if (!controller.signal.aborted) onHint?.(result.direct)
     return result.data as T
   } catch (error) {
     if (timedOut && !signal?.aborted) throw new MobileRequestTimeoutError()
@@ -131,10 +135,25 @@ function normalizeBundle(bundle: MobileScheduleBundle): MobileScheduleBundle {
   return normalized
 }
 
-export async function loadDashboard(name: string, accessToken: string, fromDate: string, toDate: string, signal?: AbortSignal, previous?:DashboardPayload|null, view: 'dashboard' | 'timetable' = 'dashboard'): Promise<DashboardPayload> {
-  const received = await secureReadAction<MobileScheduleBundle | {notModified:true;revision:string}>('getMobileScheduleBundle', {
-    viewerName: name, accessToken, fromDate, toDate, ...(view === 'timetable' ? {view} : {}), ifRevision:previous?.bundle?.revision,
-  }, signal)
+export async function loadDashboard(name: string, accessToken: string, fromDate: string, toDate: string, signal?: AbortSignal, previous?:DashboardPayload|null, view: 'dashboard' | 'timetable' = 'dashboard', manual = false): Promise<DashboardPayload> {
+  // External calendars and attendance can change independently of Firestore.
+  const weekly = view === 'timetable'
+  const revision = previous?.bundle?.revision
+  const rangeKey = (rev:string) => [fromDate,toDate,rev].join('/')
+  const stable = weekly && !manual && revision && TIMETABLE_RESOURCE_KEYS.every(k => {
+    const s = previous?.bundle?.sourceStatus?.[k]
+    return s && s.state !== 'unavailable' && !s.errorCode
+  }) && await mobileSignal.unchanged(accessToken, rangeKey(revision), signal)
+  if (signal?.aborted) throw new DOMException('Aborted','AbortError')
+  let hint: DirectHint | undefined
+  const received = stable && revision ? {notModified:true as const,revision} :
+    await secureReadAction<MobileScheduleBundle | {notModified:true;revision:string}>('getMobileScheduleBundle', {
+      viewerName: name, accessToken, fromDate, toDate, ...(weekly ? {view,direct:true} : {}), ifRevision:revision,
+    }, signal, value => { hint = value })
+  if (weekly && !stable && !signal?.aborted) {
+    if (received.revision) mobileSignal.remember(accessToken,rangeKey(received.revision),hint)
+    else mobileSignal.clear()
+  }
   if ('notModified' in received) {
     if (!previous?.bundle?.revision || previous.bundle.revision !== received.revision) throw Error('자료 버전을 다시 확인해 주세요.')
     const checkedAt = new Date().toISOString()

@@ -1,9 +1,33 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { friendlyLoginError, MobileQuotaError, QUOTA_MESSAGE } from './api'
+import { friendlyLoginError, MobileQuotaError, QUOTA_MESSAGE, loadDashboard, clearDirectSession } from './api'
 import { loadAttendanceRoster, MOBILE_REQUEST_TIMEOUT_MS, MobileRequestTimeoutError, MobileSessionExpiredError, SCHOOL_HUB_URL, secureReadAction } from './api'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 describe('모바일 API 전송 계약', () => {
+  it('동일 주간 자료만 직접 확인하고 변경, 장애, 수동 확인, 로그아웃 후에는 서버를 조회한다', async () => {
+    const stamp = '1'.repeat(64)
+    let marker = stamp, calls = 0
+    vi.stubGlobal('fetch', async (url:string) => {
+      if (url.startsWith('https://identitytoolkit.')) return Response.json({idToken:'demo'})
+      if (url.startsWith('https://firestore.')) {
+        if (!marker) throw Error('offline')
+        return Response.json({fields:{stamp:{stringValue:marker}}})
+      }
+      calls++
+      return Response.json({ok:true,data:{revision:'r1',events:[]},direct:{
+        apiKey:'demo',customToken:'synthetic',until:Math.floor(Date.now()/1000)+900,stamp}})
+    })
+    const args = ['테스트','session','2026-12-14','2026-12-18',undefined] as const
+    const cache = await loadDashboard(...args,null,'timetable')
+    expect(JSON.stringify(cache)).not.toContain('synthetic')
+    const check = (manual=false)=>loadDashboard(...args,cache,'timetable',manual)
+    await check(); expect(calls).toBe(1)
+    await check(true); expect(calls).toBe(2)
+    marker='2'.repeat(64); await check(); expect(calls).toBe(3)
+    marker=''; await check(); expect(calls).toBe(4)
+    marker=stamp; clearDirectSession(); await check(); expect(calls).toBe(5)
+    clearDirectSession()
+  })
   it.each(['error', 'code', 'errorCode'])('서버의 %s 한도 오류는 로그인과 일정에서 동일하게 안내한다', async field => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: false, [field]: 'MIGRATION_URLFETCH_DAILY_QUOTA' }) }))
     await expect(secureReadAction('getMobileScheduleBundle')).rejects.toBeInstanceOf(MobileQuotaError)

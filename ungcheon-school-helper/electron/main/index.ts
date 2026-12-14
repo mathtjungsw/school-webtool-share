@@ -1234,6 +1234,11 @@ async function fetchSchoolHub(
   }
 }
 
+import { createDirectCheck, type DirectHint } from './direct-sync'
+const pcSignal = createDirectCheck()
+let checkedManifest: Record<string, unknown> | undefined
+staffAuth.onChange(() => { pcSignal.clear(); checkedManifest = undefined })
+
 async function requestSchoolHub(payload: Record<string, unknown>) {
   const sessionGeneration = staffAuth.sessionGeneration()
   if (IS_PREVIEW) {
@@ -1249,6 +1254,16 @@ async function requestSchoolHub(payload: Record<string, unknown>) {
   }
   if (!staffAuth.snapshot().authenticated) return { ok: false, code: 'AUTH_REQUIRED', error: '로그인이 필요합니다.' }
 
+  const manifestRequest = payload.action === 'getSyncManifest'
+  const previous = checkedManifest
+  const owner = String(sessionGeneration)
+  if (manifestRequest && payload.manual !== true && previous &&
+      await pcSignal.unchanged(owner, 'manifest') && previous === checkedManifest &&
+      staffAuth.sessionGeneration() === sessionGeneration && staffAuth.snapshot().authenticated) {
+    return {ok:true, data:{...previous, generatedAt:new Date().toISOString()}}
+  }
+  if (sessionGeneration !== staffAuth.sessionGeneration()) return {ok:false, code:'AUTH_REQUIRED', error:'로그인 상태를 확인해 주세요.'}
+  if (manifestRequest) payload = {action:'getSyncManifest', direct:true}
   payload = staffAuth.authorizePayload(payload)
   const requestIdentity = staffAuth.snapshot()
   const configuredEndpoint = store.get('config.schoolHubUrl', '')
@@ -1289,9 +1304,15 @@ async function requestSchoolHub(payload: Record<string, unknown>) {
         }
         if (res.ok) {
           const result = await res.json() as Record<string, unknown>
+          const hint = result.direct as DirectHint | undefined
+          delete result.direct
           const currentIdentity = staffAuth.snapshot()
           if (staffAuth.sessionGeneration() !== sessionGeneration || !currentIdentity.authenticated || currentIdentity.teacherName !== requestIdentity.teacherName || currentIdentity.expiresAt !== requestIdentity.expiresAt) return { ok: false, code: 'AUTH_REQUIRED', error: '이전 로그인에서 시작한 요청이 취소되었습니다.' }
           if (!result.ok && String(result.error || '').startsWith('AUTH_REQUIRED')) { staffAuth.clear(); return { ...result, code: 'AUTH_REQUIRED' } }
+          if (manifestRequest && result.ok && result.data) {
+            checkedManifest = result.data as Record<string, unknown>
+            pcSignal.remember(owner, 'manifest', hint)
+          }
           if (endpointIndex > 0 && endpoint === UNGCHEON_SCHOOL_HUB_URL) {
             store.set('config.schoolHubUrl', UNGCHEON_SCHOOL_HUB_URL)
           }
@@ -1453,7 +1474,7 @@ ipcMain.handle('schoolHub:request', (event, payload: Record<string, unknown>) =>
   if (!identity.authenticated) return requestSchoolHub(payload)
   if (action === 'getSyncManifest' || action === 'getWidgetAttendanceSummaries') {
     const force = payload.force === true
-    const request = action === 'getSyncManifest' ? { action } : { ...payload, force }
+    const request = action === 'getSyncManifest' ? { action, manual:force } : { ...payload, force }
     const scope = action === 'getWidgetAttendanceSummaries' ? [payload.viewerName, payload.date] : []
     const key = JSON.stringify([staffAuth.sessionGeneration(), identity.teacherName, identity.expiresAt, ...scope])
     return sharedHubReads.read(action, key, force, () => requestSchoolHub(request))

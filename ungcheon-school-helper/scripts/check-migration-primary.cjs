@@ -48,12 +48,19 @@ test('cutover rejects early activation and incomplete parity; queued Sheets writ
 })
 test('production dispatcher writes only Firestore and atomically retains exact retry receipt',()=>{
   const f=setup();assert.equal(f.activate().activeBackend,'FIRESTORE');const events=f.book.events.length,properties=JSON.stringify([...f.properties])
-  const first=f.post(create);assert.equal(first.ok,true,first.error);assert.deepEqual(f.post(create),first);assert.equal(f.root().revision,1)
+  f.ctx.syncHintEnabled_=()=>true
+  const first=f.post(create);assert.equal(first.ok,true,first.error)
+  const stamp=f.root().syncStamp
+  assert.match(stamp,/^[a-f0-9]{64}$/)
+  assert.deepEqual(f.post(create),first);assert.equal(f.root().revision,1)
+  assert.equal(f.repo.get('syncSignals/current').data.stamp,stamp)
   assert.equal(f.post({...create,title:'different'}).ok,false);assert.equal(f.post({...create,staffToken:'bad'}).ok,false)
   assert.equal(f.post({action:'listLinks'}).data.length,1);assert.equal(f.book.events.length,events);assert.equal(JSON.stringify([...f.properties]),properties)
   const remove={action:'deleteLink',id:first.data.id,operationId:'synthetic-primary-delete',adminPassword:'synthetic-admin'}
   assert.equal(f.post(remove).ok,true);assert.equal(f.post(remove).ok,true);assert.equal(f.post({...remove,adminPassword:'bad'}).ok,false)
   assert.equal(f.root().revision,2);assert.equal(f.post({action:'listLinks'}).data.length,0)
+  assert.notEqual(f.root().syncStamp,stamp)
+  assert.equal(f.repo.get('syncSignals/current').data.stamp,f.root().syncStamp)
 })
 test('new deployed source can refresh only an unactivated preparation and restarts its drain barrier',()=>{
   const f=setup(),old=f.ctx.migrationPrimaryConfig_(),next=f.ctx.migrationPreparePrimary_(f.config,{...f.config,sourceFingerprint:'b'.repeat(64),deploymentVersion:1000})

@@ -95,7 +95,10 @@ function migrationWithBackend_(reader,bookId,writable,callback) {
   var facade=migrationSnapshotBook_(reader,bookId,writable),previousRoute=migrationRouteActive_;
   migrationBackendContext_={book:facade.book,revision:reader.revision,mobileTimetableCacheScope:!writable && reader.mobileTimetableCacheScope || '',quotaBackup:reader.quotaBackup===true,properties:migrationBackendVersionProperties_(reader.root && reader.root.properties)};migrationRouteActive_=true;
   try{
-    if (!writable) migrationBackendContext_.manifestVersions = function() { return migrationManifestVersions_(reader); };
+    if (!writable) {
+      migrationBackendContext_.manifestVersions = function() { return migrationManifestVersions_(reader); };
+      migrationBackendContext_.syncStamp = reader.syncStamp;
+    }
     return {response:callback(),captures:facade.changed(),loaded:facade.loaded(),properties:migrationBackendVersionProperties_(migrationBackendContext_.properties)};
   }
   finally{migrationBackendContext_=null;migrationRouteActive_=previousRoute;}

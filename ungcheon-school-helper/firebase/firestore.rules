@@ -1,6 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Only this exact, non-personal signal is accessible. A trusted server
+    // writes {stamp: 64 lowercase hex digits} with a primary revision.
+    function isAuthenticated() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'custom';
+    }
+    function isSyncReader() {
+      return isAuthenticated() && request.auth.uid.matches('^sync-[0-9a-f]{64}$')
+        && request.auth.token.syncSchool == 'ungcheon'
+        && request.auth.token.syncUntil is int
+        && request.auth.token.syncUntil <= request.auth.token.iat + 1800
+        && request.time.toMillis() < request.auth.token.syncUntil * 1000;
+    }
+    function isValidSignal() {
+      return resource.data.keys().hasOnly(['stamp']) && resource.data.stamp is string
+        && resource.data.stamp.matches('^[0-9a-f]{64}$');
+    }
+    match /schools/ungcheon/syncSignals/current {
+      allow get: if isSyncReader() && isValidSignal();
+    }
     match /{document=**} {
       allow read, write: if false;
     }

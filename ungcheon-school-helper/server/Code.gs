@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 94;
+const MOBILE_SERVICE_VERSION = 95;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,7 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v95',title:'공유자료 변경 확인',body:'지원하는 기기에서는 로그인 후 Firebase에서 변경 여부를 확인합니다. 새 자료가 있으면 기존 권한으로 다시 조회합니다.',date:'2026-12-14'},
   {key:'server-v94',title:'학교 공유자료 조회 개선',body:'공지, 공유 링크, 기능 개선 요청, 위원회 자료는 변경된 항목만 다시 받습니다. PC와 모바일의 자동 확인 횟수를 줄이고 직접 새로고침은 그대로 유지합니다.',date:'2026-12-14'},
   {key:'v1.1.58',title:'PC v1.1.58 · 자동 동기화 개선',body:'프로그램이나 위젯이 보이면 5분마다, 모두 숨기면 30분마다 변경 사항을 확인합니다. 급한 수업 변경은 새로고침으로 바로 확인할 수 있습니다.',date:'2026-12-14'},
   {key:'server-v93',title:'교사 시간표 업데이트 안내',body:'공유 서비스의 업데이트 내역에서 PC 1.1.57에 추가된 시간표 저장과 자동 갱신 안내를 확인할 수 있습니다.',date:'2026-12-10'},
@@ -1048,7 +1049,14 @@ function doPost(e) {
       return json_({ok:true,data:true});
     }
     if (action === 'getMobileResource') return json_({ok:true,data:mobileSingleResource_(body)});
-    if (action === 'getMobileScheduleBundle') return json_({ ok: true, data: getMobileScheduleBundle_(body) });
+    if (action === 'getMobileScheduleBundle') {
+      const bundle = getMobileScheduleBundle_(body);
+      if (body.direct === true && body.view === 'timetable' && typeof syncHintForSession_ === 'function') {
+        const hint = syncHintForSession_(body, null);
+        if (hint) return json_({ok:true, data:bundle, direct:hint});
+      }
+      return json_({ok:true, data:bundle});
+    }
     if (action === 'getMobileAttendanceRoster') return json_({ ok: true, data: getMobileAttendanceRoster_(body) });
     if (action === 'getWidgetAttendanceSummaries') return json_({ ok: true, data: getWidgetAttendanceSummaries_(body) });
     if (action === 'verifyExecutive') return json_({ ok: true, data: executiveVerify_(body) });
@@ -1071,7 +1079,11 @@ function doPost(e) {
       ensureSheets_();
     }
 
-    if (action === 'getSyncManifest' && typeof privateSchoolManifest_==='function') return json_({ok:true,data:privateSchoolManifest_()});
+    if (action === 'getSyncManifest' && typeof privateSchoolManifest_==='function') {
+      const data = privateSchoolManifest_();
+      const hint = body.direct === true && typeof syncHintForSession_ === 'function' && syncHintForSession_(body, staffSession);
+      return json_(hint ? {ok:true, data:data, direct:hint} : {ok:true, data:data});
+    }
     if (action === 'getSyncManifest') return json_({ ok: true, data: getSyncManifest_() });
     if (action === 'verifyAdmin') {
       requireAdmin_(body.adminPassword);
