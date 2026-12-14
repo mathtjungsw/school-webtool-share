@@ -20,6 +20,19 @@ service cloud.firestore {
     match /schools/ungcheon/syncSignals/current {
       allow get: if isSyncReader() && isValidSignal();
     }
+    // Only pre-provisioned password accounts may issue a ticket for themselves.
+    // The app retains the random secret. Firestore receives its digest only.
+    match /schools/ungcheon/loginTickets/{id} {
+      allow create: if request.auth != null && id.matches('^[a-f0-9]{64}$')
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.ungcheonStaff == true
+        && request.time.toMillis() < (request.auth.token.auth_time + 120) * 1000
+        && request.resource.data.keys().hasOnly(['owner','channel','issued'])
+        && request.resource.data.owner.matches('^[a-f0-9]{64}$')
+        && request.auth.uid == 'staff_' + request.resource.data.owner
+        && request.resource.data.channel in ['pc','mobile']
+        && request.resource.data.issued == request.time;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

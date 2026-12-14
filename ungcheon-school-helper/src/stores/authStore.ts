@@ -63,7 +63,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const result = await window.preview.auth('login', { name, password })
       await useAppStore.getState().loadConfig()
       await useAppStore.getState().saveConfig({ teacherName: result.teacherName })
-      set({ ready: true, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt, executiveRole: null, executiveAccessToken: '', executiveExpiresAt: '' })
+      set({ ready: true, retryRequired: false, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt, executiveRole: null, executiveAccessToken: '', executiveExpiresAt: '' })
       return result.authenticated
     } catch (error) { set({ error: error instanceof Error ? error.message.replace(/^Error invoking remote method ['"]staff:auth['"]: (?:Error: )?/, '') : '로그인할 수 없습니다.' }); return false }
     finally { set({ loading: false }) }

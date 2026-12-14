@@ -14,6 +14,7 @@ function staffSessionKey_(token) { return 'UNG_STAFF_SESSION_' + sha256_(String(
 function staffRequire_(body) {
   var properties = PropertiesService.getScriptProperties();
   var saved = properties.getProperty(staffSessionKey_(body.staffToken));
+  if (!saved && typeof loginReceipt_ === 'function') saved=loginReceipt_(body.staffToken,'pc',staffSessionKey_(body.staffToken),body.viewerName);
   var session;
   try { session = JSON.parse(saved || '{}'); } catch (_) { session = {}; }
   if (!body.staffToken || !session.name || session.version !== staffAuthVersion_() || !Number.isFinite(Number(session.expiresAt)) || Number(session.expiresAt) <= Date.now()) throw new Error('AUTH_REQUIRED: 로그인 후 이용해 주세요.');
@@ -46,7 +47,11 @@ function staffAuthAction_(body) {
   }
   var session = staffRequire_(body);
   if (action === 'staffSession') return { name: session.name, expiresAt: new Date(session.expiresAt).toISOString() };
-  if (action === 'staffLogout') { properties.deleteProperty(staffSessionKey_(body.staffToken)); return true; }
+  if (action === 'staffLogout') {
+    if (String(body.staffToken).startsWith('fl1.')) closeLoginReceipt_(staffSessionKey_(body.staffToken),session.expiresAt);
+    else properties.deleteProperty(staffSessionKey_(body.staffToken));
+    return true;
+  }
   var grantKey = 'CASE_' + sha256_(String(body.staffToken) + ':' + String(body.grant || ''));
   var grants = CacheService.getScriptCache();
   if (action === 'caseUnlock') {

@@ -12,6 +12,7 @@ import { mkdirSync } from 'node:fs'
 import { startPreviewBackend } from './preview-backend'
 import { LAB_STAFF } from './attendance-lab-data'
 import { createStaffAuth } from './staff-auth'
+import { firebaseLogin } from './firebase-login'
 import { registerGradeVault } from './grade-vault'
 import { registerFeatureViews } from './feature-views'
 import { registerUpdateManager } from './update-manager'
@@ -114,7 +115,8 @@ function syncWindows(force = false) {
 let previewEndpoint = ''
 let previewLogin: { name: string; password: string; accounts: string[] } | null = null
 const trustedApp = (event: Electron.IpcMainInvokeEvent) => [mainWindow?.webContents, widgetWindow?.webContents].includes(event.sender) && event.senderFrame === event.sender.mainFrame
-const staffAuth = createStaffAuth(() => previewEndpoint || UNGCHEON_SCHOOL_HUB_URL, trustedApp)
+const staffAuth = createStaffAuth(() => previewEndpoint || UNGCHEON_SCHOOL_HUB_URL, trustedApp,
+  IS_PREVIEW ? undefined : (name,password)=>firebaseLogin(name,password,'pc',(url,options)=>net.fetch(String(url),options)))
 bindHubCacheOwner(()=>staffAuth.snapshot().authenticated ? staffAuth.snapshot().teacherName : '')
 const flushGradeWork = registerGradeVault(() => mainWindow, () => staffAuth.snapshot().authenticated ? staffAuth.snapshot().teacherName : '')
 ipcMain.handle('preview:loginHint', event => IS_PREVIEW && trustedApp(event) ? previewLogin : null)

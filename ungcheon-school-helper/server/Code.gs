@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 96;
+const MOBILE_SERVICE_VERSION = 97;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,7 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v97',title:'PC·모바일 로그인 개선',body:'새 버전에서는 교직원 이름과 공통 비밀번호를 Firebase에서 확인합니다. 학교 공유자료 조회 상태와 로그인을 구분합니다.',date:'2026-12-14'},
   {key:'server-v96',title:'공유자료 변경 확인 연결 완료',body:'PC 자동 확인과 모바일 주간 시간표에 적용했습니다. 직접 연결이 어려울 때는 기존 방식으로 확인합니다.',date:'2026-12-14'},
   {key:'server-v95',title:'공유자료 변경 확인',body:'지원하는 기기에서는 로그인 후 Firebase에서 변경 여부를 확인합니다. 새 자료가 있으면 기존 권한으로 다시 조회합니다.',date:'2026-12-14'},
   {key:'v1.1.59',title:'PC v1.1.59 · 공유자료 자동 확인 개선',body:'같은 자료를 반복해서 불러오는 횟수를 줄였습니다. 직접 새로고침을 누르면 기존 서버에서 다시 확인합니다.',date:'2026-12-14'},
@@ -1049,7 +1050,10 @@ function doPost(e) {
     if (action === 'logoutMobileViewer') {
       const viewer = mobileAssertAccess_(body);
       const key = MOBILE_SESSION_PROPERTY_PREFIX + sha256_(String(body.accessToken)).replace(/[^A-Za-z0-9]/g, '').slice(0,40);
-      PropertiesService.getScriptProperties().setProperty(key, JSON.stringify({viewerName:viewer,expiresAt:0}));
+      if (String(body.accessToken).startsWith('fl1.')) {
+        const active=JSON.parse(PropertiesService.getScriptProperties().getProperty(key));
+        closeLoginReceipt_(key,active.expiresAt);
+      } else PropertiesService.getScriptProperties().setProperty(key, JSON.stringify({viewerName:viewer,expiresAt:0}));
       return json_({ok:true,data:true});
     }
     if (action === 'getMobileResource') return json_({ok:true,data:mobileSingleResource_(body)});
@@ -3484,7 +3488,7 @@ function mobileAssertAccess_(body) {
   if (!token) throw mobileSessionExpired_();
   const tokenKey = MOBILE_SESSION_PROPERTY_PREFIX + sha256_(token).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
   const properties = PropertiesService.getScriptProperties();
-  const saved = properties.getProperty(tokenKey);
+  const saved = properties.getProperty(tokenKey) || (typeof loginReceipt_==='function' && loginReceipt_(token,'mobile',tokenKey,viewerName));
   let session;
   try { session = JSON.parse(saved || '{}'); }
   catch (error) { session = {}; }

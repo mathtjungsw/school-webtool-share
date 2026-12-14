@@ -2,7 +2,8 @@ import { app, ipcMain, safeStorage, BrowserWindow } from 'electron'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'fs'
 import { join } from 'path'
 import { fetchStaffJson } from './staff-transport'
-export function createStaffAuth(endpoint: () => string, trusted: (event: Electron.IpcMainInvokeEvent) => boolean) {
+export function createStaffAuth(endpoint: () => string, trusted: (event: Electron.IpcMainInvokeEvent) => boolean,
+  signIn?: (name:string,password:string)=>Promise<{name:string;token:string;expiresAt:string}>) {
   let state: { name: string; expiresAt: string; token: string } | null = null
   let retryRequired = false
   let restoring: Promise<ReturnType<typeof snapshot>> | undefined
@@ -30,7 +31,8 @@ export function createStaffAuth(endpoint: () => string, trusted: (event: Electro
     if (action === 'snapshot') return snapshot()
     if (action === 'login') {
       const current = ++generation
-      const result = await call({ action: 'staffLogin', name: String(args.name || '').trim(), password: String(args.password || '') })
+      const name=String(args.name || '').trim(), password=String(args.password || '')
+      const result = signIn ? await signIn(name,password) : await call({ action: 'staffLogin', name, password })
       if (generation !== current) throw new Error('인증이 취소되었습니다.')
       retryRequired = false
       state = result
@@ -50,7 +52,9 @@ export function createStaffAuth(endpoint: () => string, trusted: (event: Electro
           if (!candidate?.token || !candidate.name || !(Date.parse(candidate.expiresAt) > Date.now())) throw Error()
         } catch { clear(); return snapshot() }
         try {
-          const result = await call({ action: 'staffSession', staffToken: candidate.token })
+          // Only a locally encrypted, unexpired Firebase login can be restored without GAS.
+          const result = signIn && candidate.token.startsWith('fl1.') ? candidate :
+            await call({ action: 'staffSession', staffToken: candidate.token })
           if (generation !== current) return snapshot()
           const end = Math.min(Date.parse(result.expiresAt), Date.parse(candidate.expiresAt))
           if (result.name !== candidate.name || !(end > Date.now())) { clear(); return snapshot() }

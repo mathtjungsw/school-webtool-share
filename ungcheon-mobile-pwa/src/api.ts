@@ -7,6 +7,7 @@ import type {
   MobileScheduleBundle,
 } from './types'
 import { summaryOnly } from './attendanceSummary'
+import { firebaseLogin } from '../../ungcheon-school-helper/electron/main/firebase-login'
 
 export const SCHOOL_HUB_URL = import.meta.env.MODE === 'preview' ? '/mobile-api' : 'https://script.google.com/macros/s/AKfycbwFiXk0fxkJSy2Mk17BPKblEARQZYdAUzP6JDtpbV_Qj203xHGWqxnBqSaWaWJYDOyu4w/exec'
 
@@ -40,6 +41,7 @@ export const MOBILE_RESOURCE_KEYS: MobileResourceKey[] = ['weekly', 'creative', 
 
 export function friendlyLoginError(error: unknown) {
   const message = error instanceof Error ? error.message : ''
+  if (message==='잠시 뒤 다시 로그인해 주세요.' || message.startsWith('학교 로그인 서버에 연결하지 못했습니다.')) return message
   if (isSessionExpiredError(error)) return SESSION_EXPIRED_MESSAGE
   if (error instanceof MobileRequestTimeoutError || error instanceof MobileQuotaError) return error.message
   if (/공통 비밀번호가 서버에 설정되지 않았/.test(message)) return '학교 로그인 서비스 설정을 확인해야 합니다. 관리자에게 알려 주세요.'
@@ -84,7 +86,11 @@ export async function secureReadAction<T>(action: string, payload: Record<string
   }
 }
 
-export function verifyViewer(name: string, password: string) {
+export async function verifyViewer(name: string, password: string) {
+  if (import.meta.env.MODE !== 'preview') {
+    const login=await firebaseLogin(name,password,'mobile')
+    return {verified:true,accessToken:login.token,expiresAt:login.expiresAt}
+  }
   return secureReadAction<{ verified: boolean; accessToken: string; expiresAt: string }>('verifyMobileViewer', {
     viewerName: name, password,
   })

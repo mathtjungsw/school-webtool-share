@@ -14,11 +14,6 @@ export default function PilotLogin() {
   const [hint,setHint] = useState<Awaited<ReturnType<typeof window.preview.loginHint>>>(null)
   const [testAccount, setTestAccount] = useState('')
   useEffect(() => { void window.preview.loginHint().then(setHint) }, [])
-  if (auth.retryRequired) return <main className="grid flex-1 place-items-center p-5"><section className="card p-8 space-y-4">
-    <h1 className="page-title">학교 서버에 연결할 수 없습니다</h1><p>연결 상태를 확인한 뒤 다시 시도해 주세요.</p>
-    <button className="btn-primary" onClick={() => void auth.bootstrap()}>연결 다시 확인</button>
-    <button className="btn-ghost" onClick={() => void auth.logout()}>로그아웃</button>
-  </section></main>
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -45,6 +40,11 @@ export default function PilotLogin() {
           </label>
           <button className="btn-secondary" onClick={() => void login(testAccount || hint.name,hint.password)}>시험 계정으로 로그인</button>
           <button className="btn-ghost" onClick={() => void window.preview.mobile()}>모바일 시험 화면 열기</button></div>}
+        {auth.retryRequired && <div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950" role="status">
+          <p>이전 로그인 상태를 확인하지 못했습니다. 아래에서 이름과 공통 비밀번호로 바로 로그인할 수 있습니다.</p>
+          <button className="btn-ghost mt-2" disabled={loading} onClick={() => void auth.bootstrap()}>이전 로그인 다시 확인</button>
+          <button className="btn-ghost mt-2" disabled={loading} onClick={() => void auth.logout()}>로그아웃</button>
+        </div>}
         <form onSubmit={submit} className="mt-7 space-y-4">
           <label className="block">
             <span className="field-label flex items-center gap-1.5"><UserRound size={13} />이름</span>
