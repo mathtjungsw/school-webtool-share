@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {fixture}=require('./migration-tracking-fixture.cjs'),{repoFixture}=require('./migration-replica-fixture.cjs')
 let passed=0;function test(name,fn){fn();passed++;console.log('PASS '+name)}
 function setup(seed){
-  const f=fixture();for(const name of ['MigrationServing','MigrationBackend','MigrationPrimary','MigrationReturn'])new vm.Script(fs.readFileSync(path.join(__dirname,'../server/'+name+'.gs'),'utf8'),{filename:name}).runInContext(f.ctx)
+  const f=fixture();for(const name of ['MigrationServing','MigrationBackend','MigrationPrimary','MigrationReturn','AttendanceAssignments','AttendanceHistory'])new vm.Script(fs.readFileSync(path.join(__dirname,'../server/'+name+'.gs'),'utf8'),{filename:name}).runInContext(f.ctx)
   f.book.getSheetByName('교원명렬').appendRow(['teacher-1','Synthetic Teacher','교사','Test','Math',''])
   f.book.getSheetByName('교원명렬정보').appendRow([1,'Synthetic','Synthetic','2026-11-13',1])
   if(seed)seed(f);f.enable()
@@ -22,6 +22,69 @@ function setup(seed){
   return {...f,repo,ref,config,prepared,cache,drain,activate,backup,returnToSheets,root:()=>f.ctx.migrationPrimaryRoot_(repo,f.ctx.migrationPrimaryConfig_()).data}
 }
 const create={action:'addLink',operationId:'synthetic-primary-create',department:'Test',title:'Synthetic',url:'https://example.com',registeredBy:'Synthetic Teacher'}
+test('the first replacement freezes the original November record id from a legacy roster',()=>{
+  const f=setup(g=>{
+    g.book.getSheetByName('학생명렬').appendRow(['10101','Legacy','','','1','1','1','',''])
+    g.book.getSheetByName('학생명렬정보').appendRow([7,'Synthetic','Synthetic','2026-11-25',1])
+  })
+  f.activate()
+  const original='s-'+f.ctx.migrationHash_(['2026','1-1-1','1101','Legacy']).slice(0,40)
+  const reply=f.post({action:'replaceStudentRoster',sourceFileName:'test',operationId:'legacy-roster-change',
+    adminPassword:'synthetic-admin',rosterVersion:7,attendanceLinks:{'1202':'10101'},students:[{studentId:'1202',name:'Updated'}]})
+  assert.ok(reply.ok,reply.error)
+  const versions=f.root().attendanceHistory.rosters
+  assert.equal(versions[0].from,'2026-11-25')
+  const rows=versions.map(version=>f.ctx.attendanceReadArchive_(f.repo,version.ref)[0])
+  assert.equal(rows[0].name,'Legacy')
+  assert.equal(rows[1].name,'Updated')
+  assert.equal(rows[0].attendanceId,original)
+  assert.equal(rows[1].attendanceId,original)
+})
+
+test('dated attendance rosters retain identities on reviewed changes and isolate reused numbers',()=>{
+  const f=setup();f.activate()
+  const c=f.ctx.migrationPrimaryConfig_(),day=f.ctx.Utilities.formatDate(new Date(),'Asia/Seoul','yyyy-MM-dd')
+  const next=new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10)
+  const roster=date=>f.ctx.migrationWithBackend_(f.ctx.migrationPrimaryReader_(f.repo,c),c.sourceBookId,false,
+    ()=>f.ctx.attendanceRosterAt_(date)).response.students
+  const replace=(id,students,rosterVersion,attendanceLinks={})=>f.post({action:'replaceStudentRoster',sourceFileName:'test',
+    operationId:'test-attendance-roster-'+id,adminPassword:'synthetic-admin',students,rosterVersion,attendanceLinks})
+  const one={studentId:'10101',name:'Old'},two={studentId:'1102',name:'Two'},three={studentId:'1103',name:'Three'}
+  const first=replace(1,[one,two,three],0)
+  assert.ok(first.ok,first.error)
+  const before=roster(day)
+  const changed=[{studentId:'1201',name:'Renamed'},{studentId:'1101',name:'Two'},three]
+  const second=replace(2,changed,1,{'1201':'1101','1101':''})
+  assert.ok(second.ok,second.error)
+  const after=roster(next),ref=(list,id)=>list.find(s=>s.studentId===id).attendanceId
+  assert.deepEqual(roster(day),before)
+  assert.equal(ref(after,'1201'),ref(before,'1101'))
+  assert.equal(ref(after,'1103'),ref(before,'1103'))
+  assert.ok(before.every(s=>s.attendanceId!==ref(after,'1101')))
+  assert.equal(replace(3,changed,1).ok,false)
+  assert.equal(replace(4,changed,2,{'1101':'1201','1201':'1201'}).ok,false)
+  assert.deepEqual(roster(next),after)
+})
+
+test('personal lesson history uses last complete timetable before a day of repeated replacements',()=>{
+  const f=setup(); f.activate()
+  const c=f.ctx.migrationPrimaryConfig_(),day=f.ctx.Utilities.formatDate(new Date(),'Asia/Seoul','yyyy-MM-dd')
+  const next=new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10)
+  const lesson=date=>f.ctx.migrationWithBackend_(f.ctx.migrationPrimaryReader_(f.repo,c),c.sourceBookId,false,
+    ()=>f.ctx.attendancePersonalAt_(date)).response.students[0].slots['월1'].subject
+  const replace=subject=>{
+    const reply=f.post({action:'replaceStudentTimetable',operationId:'test-attendance-lesson-'+subject,adminPassword:'synthetic-admin',
+      timetable:{students:[{student:{studentId:'1101',grade:'1',className:'1',number:'1',name:'Synthetic'},slots:{'월1':{subject}}}]}})
+    assert.ok(reply.ok,reply.error)
+  }
+  replace('initial')
+  replace('intermediate')
+  replace('latest')
+  f.cache.clear()
+  assert.equal(lesson(day),'initial')
+  assert.equal(lesson(next),'latest')
+})
+
 test('staff views publish under CAS, invalidate with the source and isolate failures',()=>{
   const f=setup();f.activate()
   const {ctx,repo}=f

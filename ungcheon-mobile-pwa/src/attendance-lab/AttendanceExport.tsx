@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
+import { OutboxContext } from './draft'
 import { Download } from 'lucide-react'
 import { attendanceRequest } from './connection'
 
@@ -32,6 +33,7 @@ export function AttendanceExport({ token, classId, classLabel, selectedDate, tod
   token: string; classId: string; classLabel: string; selectedDate: string; today: string; earliestDate: string
 }) {
   const [open, setOpen] = useState(false)
+  const outbox = useContext(OutboxContext)
   const [fromDate, setFromDate] = useState(selectedDate)
   const [toDate, setToDate] = useState(selectedDate)
   const [saving, setSaving] = useState(false)
@@ -49,6 +51,7 @@ export function AttendanceExport({ token, classId, classLabel, selectedDate, tod
     setError('')
     setStatus('')
     try {
+      const checkpoint = await outbox?.exportCheckpoint()
       const rows: ExportRow[] = []
       // Keep each request bounded while allowing longer periods in one file.
       for (let start = fromDate; start <= toDate;) {
@@ -62,10 +65,12 @@ export function AttendanceExport({ token, classId, classLabel, selectedDate, tod
         start = shiftAttendanceDate(end, 1)
       }
       if (!rows.length) {
+        await outbox?.exportCheckpoint(checkpoint)
         setStatus('선택한 기간에 저장된 담임 출결이 없습니다.')
         return
       }
       const workbook = await attendanceWorkbook(classLabel, rows)
+      await outbox?.exportCheckpoint(checkpoint)
       if (controller.signal.aborted) return
       const url = URL.createObjectURL(workbook)
       const link = document.createElement('a')

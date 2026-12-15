@@ -158,6 +158,9 @@ function migrationPrimaryWrite_(repo,c,body,callback) {
     writes.push({path:'syncSignals/current',data:{stamp:next.syncStamp},syncSignal:true});
   }
   if (next.staffViews) invalidateStaffViews_(next, output.captures, writes);
+  if (body.action==='replaceStudentRoster' || body.action==='replaceStudentTimetable') {
+    attendanceArchiveChange_(repo,c,reader,body,output.captures,next,writes);
+  }
   // A new authoritative revision invalidates any previous read-only attestation,
   // even when the commit succeeds and its response is lost.
   var properties=PropertiesService.getScriptProperties(),backupKey=migrationQuotaBackupKey_();

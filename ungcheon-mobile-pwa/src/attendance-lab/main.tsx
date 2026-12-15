@@ -5,7 +5,8 @@ import type {
   AttendanceStatus, LabAccess, LabBoard, LabChange, LabField, LabLesson, LabOptions, LabRecord, LabRole, LabRow,
 } from '../../../ungcheon-school-helper/electron/main/attendance-lab-data'
 import { attendanceRequest, IS_ATTENDANCE_PREVIEW, listenAttendance, useAttendanceToken } from './connection'
-import { latestAttendanceEdit, useAttendanceDraft, type AttendanceEdit } from './draft'
+import { latestAttendanceEdit, useAttendanceDraft, OutboxContext, type AttendanceEdit } from './draft'
+import { AttendanceOutbox, initialOutbox, type EditRequest } from './outbox'
 import { AttendanceExport, shiftAttendanceDate } from './AttendanceExport'
 import './styles.css'
 
@@ -84,10 +85,18 @@ function Note({ row, value, editable, available, save, historical = false }: {
   </div>
 }
 
+function record<T>(outbox: AttendanceOutbox | null, token: string, selection: string,
+  body: Omit<EditRequest['body'], 'operationId' | 'target'>, target: string | undefined, executiveToken: string) {
+  if (outbox) return outbox.enqueue({ selection, body: { ...body, operationId: crypto.randomUUID(), target: target || '' } }) as Promise<T>
+  return attendanceRequest<T>(token, `record?${selection}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }, executiveToken)
+}
+
 export function Board({ token, selection, role, readOnly, executiveToken, historical = false }: {
   token: string; selection: string; role: LabRole; readOnly: boolean; executiveToken: string; historical?: boolean
 }) {
-  const { snapshot: board, edits, current, updateSnapshot, send } = useAttendanceDraft<LabBoard>()
+  const { snapshot: board, edits, current, updateSnapshot, send, outbox } = useAttendanceDraft<LabBoard & { target?: string }>()
   const [err, setErr] = useState('')
   const [saveError, setSaveError] = useState('')
   const [bulkMessage, setBulkMessage] = useState('')
@@ -122,9 +131,7 @@ export function Board({ token, selection, role, readOnly, executiveToken, histor
     setBulkMessage('')
     try {
       await send(field === role ? { student: row.id, value: value as AttendanceStatus } : undefined, async () => {
-        const updated = await attendanceRequest<LabChange>(token, `record?${selection}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ student: row.id, field, value }),
-        }, executiveToken)
+        const updated = await record<LabChange>(outbox, token, selection, { student: row.id, field, value }, current.current.snapshot?.target, executiveToken)
         lastSaveAt.current = performance.now()
         return previous => ({ ...previous, records: { ...previous.records, [row.id]: { ...previous.records[row.id], [field]: updated.value } } })
       })
@@ -146,9 +153,8 @@ export function Board({ token, selection, role, readOnly, executiveToken, histor
     setBulkMessage('')
     try {
       await send({ value }, async () => {
-        const updated = await attendanceRequest<{ students: string[]; field: LabRole; value: AttendanceStatus }>(token, `record?${selection}`, {
-          method: 'POST', body: JSON.stringify({ field: role, bulkValue: value }),
-        }, executiveToken)
+        const updated = await record<{ students: string[]; field: LabRole; value: AttendanceStatus }>(
+          outbox, token, selection, { field: role, bulkValue: value }, current.current.snapshot?.target, executiveToken)
         lastSaveAt.current = performance.now()
         setBulkMessage(`${updated.students.length}명 ${statusText(value)} 저장 완료`)
         return previous => ({ ...previous, records: {
@@ -213,7 +219,7 @@ export function Board({ token, selection, role, readOnly, executiveToken, histor
 
 type DaySlot = Pick<LabRow, 'lesson' | 'exception'> & Pick<LabRecord, 'homeroom' | 'subject'>
 type DayStudent = Omit<LabRow, 'lesson' | 'exception'> & { periods: Record<number, DaySlot>; note?: string }
-type DaySnapshot = { students: DayStudent[] }
+type DaySnapshot = { students: DayStudent[]; target?: string; periodTargets?: Record<number, string> }
 type DayUpdates = { period: number; students: string[] }[]
 
 function hasDayLesson(slot: DaySlot | undefined): slot is DaySlot {
@@ -223,7 +229,7 @@ function hasDayLesson(slot: DaySlot | undefined): slot is DaySlot {
 export function DayBoard({ token, selection, readOnly, executiveToken, historical = false }: {
   token: string; selection: string; readOnly: boolean; executiveToken: string; historical?: boolean
 }) {
-  const { snapshot, edits, current, updateSnapshot, send } = useAttendanceDraft<DaySnapshot>()
+  const { snapshot, edits, current, updateSnapshot, send, outbox } = useAttendanceDraft<DaySnapshot>()
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [saveError, setSaveError] = useState('')
@@ -248,9 +254,8 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
     const query = new URLSearchParams(selection)
     query.delete('allPeriods')
     query.set('period', String(period))
-    return attendanceRequest<LabChange>(token, `record?${query}`, {
-      method: 'POST', body: JSON.stringify({ student, field, value }),
-    }, executiveToken)
+    return record<LabChange>(outbox, token, query.toString(), { student, field, value },
+      current.current.snapshot?.periodTargets?.[period], executiveToken)
   }
 
   async function saveNote(student: DayStudent, value: string) {
@@ -259,7 +264,7 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
       await send(undefined, async () => {
         const updated = await requestPeriod(student.id, 1, 'note', value)
         lastSaveAt.current = performance.now()
-        return previous => ({ students: previous.students.map(item => item.id === student.id ? { ...item, note: updated.value } : item) })
+        return previous => ({ ...previous, students: previous.students.map(item => item.id === student.id ? { ...item, note: updated.value } : item) })
       })
       return true
     } catch {
@@ -280,9 +285,8 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
           const saved = await requestPeriod(edit.student, edit.period, 'homeroom', edit.value)
           updates = [{ period: edit.period, students: [saved.student] }]
         } else {
-          const saved = await attendanceRequest<{ updates: DayUpdates }>(token, `record?${selection}`, {
-            method: 'POST', body: JSON.stringify({ field: 'homeroom', student: edit.student, bulkValue: edit.value }),
-          }, executiveToken)
+          const saved = await record<{ updates: DayUpdates }>(outbox, token, selection,
+            { field: 'homeroom', student: edit.student, bulkValue: edit.value }, current.current.snapshot?.target, executiveToken)
           updates = saved.updates
         }
         lastSaveAt.current = performance.now()
@@ -292,7 +296,7 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
           setBulkFailures(failures => new Set([...failures].filter(id => id !== target && !students.has(id))))
           setNotice(student ? `${student.name} 학생 ${updates.length}개 교시 ${statusText(edit.value)} 저장 완료` : `${students.size}명 ${statusText(edit.value)} 저장 완료`)
         }
-        return previous => ({ students: previous.students.map(item => {
+        return previous => ({ ...previous, students: previous.students.map(item => {
           if (!students.has(item.id)) return item
           const slots = { ...item.periods }
           periods.forEach(period => {
@@ -376,6 +380,36 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
 }
 
 export function Attendance({ token, canDownload = true }: { token: string; canDownload?: boolean }) {
+  const [identity, setIdentity] = useState({ token: '', owner: '' })
+  const owner = identity.token === token ? identity.owner : ''
+  const [outbox, setOutbox] = useState<AttendanceOutbox | null>(null)
+  const [delivery, setDelivery] = useState(initialOutbox)
+  const [restored, setRestored] = useState(0)
+  const [cancelSeq, setCancelSeq] = useState<number | null>(null)
+  useEffect(() => {
+    setDelivery(initialOutbox)
+    setRestored(0)
+    if (!owner) { setOutbox(null); return }
+    const queue = new AttendanceOutbox(owner, edit => attendanceRequest(token, 'record?' + edit.selection, {
+      method: 'POST', body: JSON.stringify({ ...edit.body, outboxOwner: owner }),
+    }), state => {
+      setDelivery(state)
+      if (!state.pending && state.recovered) setRestored(state.recovered)
+    })
+    setOutbox(queue)
+    const retry = () => void queue.retry()
+    const warn = (event: BeforeUnloadEvent) => {
+      if (queue.unsafeToClose) { event.preventDefault(); event.returnValue = true }
+    }
+    window.addEventListener('online', retry)
+    window.addEventListener('beforeunload', warn)
+    void queue.start()
+    return () => {
+      queue.stop()
+      window.removeEventListener('online', retry)
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [owner, token])
   const [requestedRole, setRole] = useState<LabRole | null>(null)
   const [access, setAccess] = useState<LabAccess | null>(null)
   const [executiveToken, setExecutiveToken] = useState('')
@@ -407,8 +441,9 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
   useEffect(() => {
     const controller = new AbortController()
     setAccess(null)
-    attendanceRequest<{ dates: string[]; earliestDate?: string; access: LabAccess }>(token, 'dates', { signal: controller.signal }, executiveToken).then(result => {
+    attendanceRequest<{ dates: string[]; earliestDate?: string; access: LabAccess; outboxOwner?: string }>(token, 'dates', { signal: controller.signal }, executiveToken).then(result => {
       if (controller.signal.aborted) return
+      setIdentity({ token, owner: result.outboxOwner || '' })
       setDates(result.dates)
       setEarliestDate(result.earliestDate ?? '')
       const latest = result.dates[1] ?? result.dates[0] ?? ''
@@ -468,7 +503,24 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
   const selection = new URLSearchParams({ date, period: String(period), role, group: group ?? '' })
   if (daily) selection.set('allPeriods', 'true')
   const boardQuery = selection.toString()
-  return <>
+  const boardKey = boardQuery + '/' + restored
+  const queueNotice = owner && (delivery.error || delivery.pending > 0) && (
+    <div className="lab-notice" role={delivery.error ? 'alert' : 'status'}>
+      {delivery.pending > 0 && <strong>{delivery.date} · {outbox?.unsafeToClose ? '기기에 저장 중' : '기기에 보관 중'} · 전송 대기 {delivery.pending}건</strong>}
+      {delivery.error && <>{delivery.error}<button type="button" onClick={() => { setCancelSeq(null); void outbox?.retry() }}>다시 시도</button></>}
+      {delivery.blocked && <>
+        <span>{delivery.blocked.description}</span>
+        {cancelSeq === delivery.blocked.seq ? <>
+          <strong>이 요청 1건을 기기에서 지울까요? 필요한 출결은 다시 입력해 주세요.</strong>
+          <button type="button" onClick={() => { setCancelSeq(null); void outbox?.cancelRejected(cancelSeq) }}>네, 이 요청만 삭제</button>
+          <button type="button" onClick={() => setCancelSeq(null)}>보관</button>
+        </> : <button type="button" onClick={() => setCancelSeq(delivery.blocked!.seq)}>거절된 요청 취소</button>}
+      </>}
+    </div>
+  )
+  if (owner && (!outbox || delivery.loading)) return queueNotice || <p className="lab-empty">기기에 남은 출결을 확인하고 있습니다.</p>
+  return <OutboxContext.Provider value={owner ? outbox : null}>
+    {queueNotice}
     <div className="lab-roles" role="group" aria-label="교사 확인창">
       {access?.roles.includes('homeroom') && <button type="button" aria-pressed={role === 'homeroom'} onClick={() => setRole('homeroom')}><UsersRound size={18} />담임 교사 확인창</button>}
       {access?.roles.includes('subject') && <button type="button" aria-pressed={role === 'subject'} onClick={() => setRole('subject')}><GraduationCap size={19} />교과 교사 확인창</button>}
@@ -514,10 +566,10 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
     )}
     {role === 'subject' && course && <div className="lab-selected-course"><Lesson lesson={course} /></div>}
     {error ? <div className="lab-notice" role="alert">{error} <button type="button" onClick={() => { setError(''); setRetry(value => value + 1) }}><RefreshCw size={14} /> 다시 시도</button></div>
-      : options && group && daily ? <DayBoard key={boardQuery} token={token} selection={boardQuery} readOnly={Boolean(access?.readOnly)} executiveToken={executiveToken} historical={historical} />
-      : options && group ? <Board key={boardQuery} token={token} selection={boardQuery} role={role} readOnly={Boolean(access?.readOnly)} executiveToken={executiveToken} historical={historical} />
+      : options && group && daily ? <DayBoard key={boardKey} token={token} selection={boardQuery} readOnly={Boolean(access?.readOnly)} executiveToken={executiveToken} historical={historical} />
+      : options && group ? <Board key={boardKey} token={token} selection={boardQuery} role={role} readOnly={Boolean(access?.readOnly)} executiveToken={executiveToken} historical={historical} />
       : <p className="lab-empty" role="status">{!date ? '조회할 날짜를 선택해 주세요.' : options ? (role === 'homeroom' ? '선택한 학년에 담당 학급이 없습니다.' : '선택한 학년과 교시에 담당 수업이 없습니다.') : '출결에 필요한 시간표를 불러오는 중입니다.'}</p>}
-  </>
+  </OutboxContext.Provider>
 }
 
 function App() {

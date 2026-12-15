@@ -37,7 +37,10 @@ function attendanceRosterRows_(date, roster) {
     const grade = String(student.grade), classId = grade + '-' + Number(student.className);
     const rosterId = attendanceRosterId_(student);
     rosterIds.set(key, rosterId);
-    byStudent.set(key, { id: 's-' + migrationHash_([date.slice(0, 4), key, rosterId, name]).slice(0, 40), name: name, classId: classId, grade: grade, number: Number(student.number), exception: '명단 확인 필요' });
+    // Existing keys remain valid. Once captured, a person's id no longer follows the seat.
+    const year = String(Number(date.slice(0,4)) - (date.slice(5)<'03-01' ? 1 : 0));
+    const id = student.attendanceId || 's-' + migrationHash_([year, key, rosterId, name]).slice(0, 40);
+    byStudent.set(key, { id: id, name: name, classId: classId, grade: grade, number: Number(student.number), exception: '명단 확인 필요' });
   });
   disputed.forEach(function(key) { byStudent.delete(key); });
   const rows = Array.from(byStudent.values());
@@ -179,10 +182,10 @@ function attendanceScope_(date, period, staff, viewer, loadData) {
 }
 
 function attendanceScopeData_(date, staff, viewer) {
-  const roster = mobileSchoolData_('studentRoster', getStudentRoster_);
+  const roster = attendanceRosterAt_(date);
   let timetable = mobileSchoolData_('timetable', getTimetable_);
   if (typeof readDatedSchoolPlan_==='function' && DATED_PLAN_DATES_.includes(date)) timetable = attachDatedTeacherPlans_(timetable, readDatedSchoolPlan_());
-  const personal = mobileSchoolData_('studentTimetable', getStudentTimetable_);
+  const personal = attendancePersonalAt_(date);
   if (!Array.isArray(roster && roster.students) || !Array.isArray(timetable && timetable.teachers)) throw Error('학교 명렬과 시간표를 확인해 주세요.');
   return {
     staff: staff, roster: roster.students, personal: Array.isArray(personal && personal.students) ? personal.students : [], timetable: timetable, pulled: timetable.pulledLessons || [],

@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { attendanceRequest, listenAttendance } from './connection'
 import { Board, DayBoard } from './main'
+import { OutboxContext } from './draft'
+import type { AttendanceOutbox } from './outbox'
 
 vi.mock('./connection', () => ({
   IS_ATTENDANCE_PREVIEW: false,
@@ -30,6 +32,23 @@ beforeEach(() => {
   })
 })
 afterEach(cleanup)
+
+it('passes day and period targets to durable storage immediately, before the first save finishes', () => {
+  vi.mocked(listenAttendance).mockImplementation(async (_token,_selection,_signal,receive) => {
+    receive('board', { students, target: 'daily', periodTargets: { 1: 'first-period' }, requestedAt: performance.now() })
+  })
+  const enqueue = vi.fn(() => new Promise(() => {}))
+  render(<OutboxContext.Provider value={{ enqueue } as unknown as AttendanceOutbox}>
+    <DayBoard token="desktop" selection="date=2026-12-14&period=2&role=homeroom&group=3-1&allPeriods=true" readOnly={false} executiveToken="" />
+  </OutboxContext.Provider>)
+  fireEvent.click(mark('가상가'))
+  fireEvent.click(status('가상가','출석'))
+  expect(status('가상가','결석')).toBeEnabled()
+  expect(enqueue).toHaveBeenNthCalledWith(1, expect.objectContaining({ body: expect.objectContaining({target:'daily',bulkValue:'출석'}) }))
+  expect(enqueue).toHaveBeenNthCalledWith(2, { selection:'date=2026-12-14&period=1&role=homeroom&group=3-1',
+    body: expect.objectContaining({target:'first-period',student:'first',value:'결석',operationId:expect.any(String)}) })
+  expect(attendanceRequest).not.toHaveBeenCalled()
+})
 
 it('shows both clicks immediately while sending student saves in order', async () => {
   const first = Promise.withResolvers<ReturnType<typeof response>>()

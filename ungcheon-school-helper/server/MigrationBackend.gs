@@ -96,6 +96,7 @@ function migrationWithBackend_(reader,bookId,writable,callback) {
   migrationBackendContext_={book:facade.book,revision:reader.revision,mobileTimetableCacheScope:!writable && reader.mobileTimetableCacheScope || '',quotaBackup:reader.quotaBackup===true,properties:migrationBackendVersionProperties_(reader.root && reader.root.properties)};migrationRouteActive_=true;
   try{
     if (!writable) {
+      migrationBackendContext_.attendanceHistory = reader.root && reader.root.attendanceHistory;
       migrationBackendContext_.manifestVersions = function() { return migrationManifestVersions_(reader); };
       migrationBackendContext_.syncStamp = reader.syncStamp;
     }

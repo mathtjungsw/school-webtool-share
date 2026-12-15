@@ -387,6 +387,27 @@ function ManageRoster({
   onSuccess: (value: string) => void
 }) {
   const [draft, setDraft] = useState<StudentRosterEntry[]>([])
+  const [links,setLinks]=useState<Record<string,string>>({})
+  const [reviewPage,setReviewPage]=useState(0)
+  useEffect(()=>{setLinks({});setReviewPage(0)},[roster])
+  const review=useMemo(()=>{
+    const before=new Map((roster?.students ?? []).map(student=>[canonicalStudentId(student.studentId),student]))
+    const changed=draft.filter(student=>{
+      const id=canonicalStudentId(student.studentId)
+      const previous=before.get(id)
+      if(!previous || previous.name.trim()!==student.name.trim() || previous.grade!==student.grade ||
+        Number(previous.className)!==Number(student.className) || Number(previous.number)!==Number(student.number)) return true
+      before.delete(id)
+      return false
+    })
+    return {changed,former:[...before.values()]}
+  },[draft,roster])
+  const rowKey=(s:StudentRosterEntry)=>canonicalStudentId(s.studentId)+'/'+s.name.trim()
+  const linked=new Set(review.changed.map(s=>links[rowKey(s)]).filter(Boolean))
+  const missing=review.former.length ? review.changed.findIndex(s=>links[rowKey(s)]===undefined) : -1
+  const pageSize=10
+  const pageCount=Math.max(1,Math.ceil(review.changed.length/pageSize))
+  const page=Math.min(reviewPage,pageCount-1)
   const [sourceFileName, setSourceFileName] = useState('')
   const [grade, setGrade] = useState('1')
   const [className, setClassName] = useState('1')
@@ -400,6 +421,8 @@ function ManageRoster({
       const students = parseStudentRosterWorkbook(await window.electron.readFile(filePath))
       const counts = [1, 2, 3].map(value => students.filter(student => student.grade === String(value)).length)
       setDraft(students)
+      setLinks({})
+      setReviewPage(0)
       setSourceFileName(filePath.split(/[\\/]/).pop() ?? '')
       onSuccess(`학생 ${students.length}명을 읽었습니다. (1학년 ${counts[0]}명 · 2학년 ${counts[1]}명 · 3학년 ${counts[2]}명)`)
     } catch (uploadError) {
@@ -409,6 +432,11 @@ function ManageRoster({
 
   const save = async () => {
     if (!draft.length) return
+    if (missing>=0) {
+      setReviewPage(Math.floor(missing/pageSize))
+      onError('출결 이력 검토에서 기존 학생 또는 신규 학생을 선택해 주세요.')
+      return
+    }
     setSaving(true)
     onError('')
     try {
@@ -417,8 +445,10 @@ function ManageRoster({
         adminPassword,
         uploadedBy,
         sourceFileName || roster?.sourceFileName || '',
+        {rosterVersion:roster?.version ?? 0,attendanceLinks:Object.fromEntries(review.changed.map(student=>
+          [canonicalStudentId(student.studentId),links[rowKey(student)] ?? '']))},
       )
-      onSuccess(`학생 명렬 ${result.version}차 저장을 완료했습니다.`)
+      onSuccess(`학생 명렬 ${result.version}차 저장을 완료했습니다. ${roster ? '출결에는 내일부터 적용됩니다.' : ''}`)
       await onChanged()
     } catch (saveError) {
       onError(saveError instanceof Error ? saveError.message : String(saveError))
@@ -443,6 +473,36 @@ function ManageRoster({
           <button onClick={save} disabled={!draft.length || saving} className="btn-primary flex items-center gap-1.5"><Save size={13} />{saving ? '저장 중...' : '공유 명렬 저장'}</button>
         </div>
       </div>
+      {roster && (review.changed.length>0 || review.former.length>0) && <section className="card space-y-3">
+        <h3 className="font-bold text-white">출결 이력 검토 · 변경 또는 추가 {review.changed.length}명</h3>
+        <p className="text-sm">개명하거나 반·번호가 바뀐 학생은 이전 학번과 이름을 확인해 연결하세요. 전입생은 신규로 선택하세요. 출결은 내일부터 새 명렬을 적용하고 오늘까지의 기록은 보존합니다.</p>
+        {pageCount>1 && <div className="flex gap-3 items-center">
+          <button type="button" className="btn-ghost" disabled={page===0} onClick={()=>setReviewPage(page-1)}>이전</button>
+          <span>{page+1} / {pageCount}</span>
+          <button type="button" className="btn-ghost" disabled={page+1>=pageCount} onClick={()=>setReviewPage(page+1)}>다음</button>
+        </div>}
+        <div className="space-y-2">
+          {review.changed.slice(page*pageSize,(page+1)*pageSize).map(student=>{
+            const key=rowKey(student)
+            return <label key={key} className="flex items-center gap-3 text-sm">
+              <b className="w-44">{student.studentId} {student.name}</b>
+              <select className="input-field max-w-sm" value={links[key] ?? (review.former.length ? '?' : '')}
+                onChange={event=>setLinks({...links,[key]:event.target.value})}>
+                <option value="?" disabled>이전 학생을 확인해 주세요</option>
+                <option value="">신규 학생으로 등록</option>
+                {review.former.map(old=><option key={old.studentId} value={old.studentId}
+                  disabled={linked.has(old.studentId) && links[key]!==old.studentId}>
+                  {old.studentId} {old.name}
+                </option>)}
+              </select>
+            </label>
+          })}
+        </div>
+        <details className="text-sm"><summary>이전 명렬에서 달라진 학생 {review.former.length}명 보기</summary>
+          <p className="mt-2">연결하지 않은 학생은 이전 기록만 보존합니다.</p>
+          {review.former.map(old=><span key={old.studentId} className="inline-block mr-4">{old.studentId} {old.name}</span>)}
+        </details>
+      </section>}
       <div className="card p-0 overflow-hidden">
         <div className="p-3 border-b border-white/5 flex gap-2">
           <select className="input-field w-28" value={grade} onChange={event => setGrade(event.target.value)}>

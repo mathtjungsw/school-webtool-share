@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 98;
+const MOBILE_SERVICE_VERSION = 99;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,7 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v99',title:'출결 이력과 미전송 기록 보호',body:'출결에 날짜별 명렬을 적용하고, 저장을 재시도할 때 같은 변경이 중복 반영되지 않도록 개선했습니다.',date:'2026-12-15'},
   {key:'server-v98',title:'공지와 내 수업 조회 개선',body:'학교 공지와 본인 수업을 다른 일정과 분리해 확인할 수 있도록 준비했습니다.',date:'2026-12-15'},
   {key:'server-v97',title:'PC·모바일 로그인 개선',body:'새 버전에서는 교직원 이름과 공통 비밀번호를 Firebase에서 확인합니다. 학교 공유자료 조회 상태와 로그인을 구분합니다.',date:'2026-12-14'},
   {key:'v1.1.60',title:'PC v1.1.60 · 교직원 로그인 개선',body:'학교 공유 서버가 지연돼도 이름과 공통 비밀번호로 로그인해 PC 개인 업무를 시작할 수 있습니다. 이전 로그인 복원에 실패해도 바로 로그인할 수 있습니다.',date:'2026-12-14'},

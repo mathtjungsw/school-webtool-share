@@ -1,4 +1,6 @@
-import { useCallback, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useRef, useState } from 'react'
+import type { AttendanceOutbox } from './outbox'
+export const OutboxContext = createContext<AttendanceOutbox | null>(null)
 import type { AttendanceStatus } from '../../../ungcheon-school-helper/electron/main/attendance-lab-data'
 
 export type AttendanceEdit = { student?: string; period?: number; value: AttendanceStatus }
@@ -11,6 +13,7 @@ export function latestAttendanceEdit(edits: readonly AttendanceEdit[], student: 
 }
 
 export function useAttendanceDraft<T>() {
+  const outbox = useContext(OutboxContext)
   const [draft, setDraft] = useState<Draft<T>>({ snapshot: null, edits: [] })
   const current = useRef(draft)
   const publish = useCallback((next: Draft<T>) => {
@@ -35,13 +38,16 @@ export function useAttendanceDraft<T>() {
     }
 
     // Writes can outlive the visible board and touch the same Firestore document.
-    const saved = writeQueue.then(async () => {
+    const run = async () => {
       try { finish(await write()) }
       catch (error) { finish(); throw error }
-    })
+    }
+    // The durable queue orders network writes. Seal each click without waiting for an earlier ACK.
+    if (outbox) return run()
+    const saved = writeQueue.then(run)
     writeQueue = saved.catch(() => {})
     return saved
   }
 
-  return { ...draft, current, updateSnapshot, send }
+  return { ...draft, current, updateSnapshot, send, outbox }
 }

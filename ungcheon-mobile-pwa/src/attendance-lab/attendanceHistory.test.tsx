@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AttendanceExport } from './AttendanceExport'
 import { attendanceRequest, listenAttendance } from './connection'
 import { Attendance } from './main'
+import { OutboxContext } from './draft'
+import type { AttendanceOutbox } from './outbox'
 
 vi.mock('./connection', () => ({
   IS_ATTENDANCE_PREVIEW: false,
@@ -64,6 +66,18 @@ it('warns when editing a prior date and sends both roles’ edits to the selecte
   fireEvent.click(screen.getByRole('button', { name: '다음 날짜' }))
   expect(await screen.findByRole('button', { name: '가상학생 교과 출결 결석' })).toBeEnabled()
   expect(screen.queryByText(/지난 날짜 수정 중/)).not.toBeInTheDocument()
+})
+
+it('blocks downloading before issuing an export when edits are pending', async () => {
+  vi.mocked(attendanceRequest).mockClear()
+  const exportCheckpoint=vi.fn().mockRejectedValue(Error('미전송 기록이 있습니다.'))
+  render(<OutboxContext.Provider value={{ exportCheckpoint } as unknown as AttendanceOutbox}>
+    <AttendanceExport token="test-session" classId="3-1" classLabel="3학년 1반" selectedDate="2026-11-26" today="2026-11-26" earliestDate="2026-11-25" />
+  </OutboxContext.Provider>)
+  fireEvent.click(screen.getByRole('button', { name: '출결 내려받기' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '엑셀 내려받기' })) })
+  expect(screen.getByText('미전송 기록이 있습니다.')).toBeVisible()
+  expect(attendanceRequest).not.toHaveBeenCalled()
 })
 
 it('requests the selected class and date range and reports an empty saved period', async () => {

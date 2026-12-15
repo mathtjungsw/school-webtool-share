@@ -706,8 +706,10 @@ export const replaceSharedStudentRoster = (
   adminPassword: string,
   uploadedBy: string,
   sourceFileName = '',
+  history?: {rosterVersion:number;attendanceLinks:Record<string,string>},
 ) => hubRequest<{ version: number; uploadedAt: string }>({
   action: 'replaceStudentRoster',
+  ...history,
   students: students.map(normalizeStudentRosterEntry),
   adminPassword,
   uploadedBy,

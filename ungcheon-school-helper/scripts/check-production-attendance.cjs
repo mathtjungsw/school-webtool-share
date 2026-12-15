@@ -72,7 +72,7 @@ const context = vm.createContext({
   },
   ContentService: { MimeType: { JSON: 'application/json' }, createTextOutput: text => ({ setMimeType: () => JSON.parse(text) }) },
 })
-for (const file of ['Code.gs','AttendanceAssignments.gs','AttendanceOperations.gs']) {
+for (const file of ['Code.gs','AttendanceAssignments.gs','AttendanceHistory.gs','AttendanceOperations.gs']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../server',file), 'utf8'), context, { filename: file })
 }
 context.getTimetable_ = () => timetable
@@ -271,3 +271,32 @@ assert.equal(postRecord({ ...home, group:'3-2' },'homeroom','출석').ok,false)
 assert.equal(postRecord({ ...mobile('다른교과'), date:today, group:course.group, role:'subject' },'subject','출석').ok,false)
 assert.equal(postRecord({ ...mobile('시험교장'), date:today, group:home.group, role:'homeroom', executiveToken:'test-protected' },'homeroom','출석').ok,false)
 console.log('PASS authorized prior-date updates, unchanged current date and class-range export')
+
+const scoped = post({...home,action:'attendanceBoard'}).data
+const full = post({...daily,action:'attendanceBoard'}).data
+assert.equal(full.periodTargets[home.period], scoped.target)
+assert.ok(info.outboxOwner && scoped.target && full.target)
+const write = {...home,action:'attendanceRecord',outboxOwner:info.outboxOwner,operationId:crypto.randomUUID(),
+  student:row.id,field:'homeroom',value:'출석',target:scoped.target}
+assert.equal(post({...write,outboxOwner:'different-account'}).ok,false)
+assert.equal(post({...write,target:'stale'}).ok,false)
+assert.equal(post(write).ok,true)
+assert.equal(post({...write,operationId:crypto.randomUUID(),value:'결석'}).ok,true)
+const saved = commitCount
+assert.equal(post(write).ok,true)
+assert.equal(post({...write,value:'결석'}).ok,false)
+assert.equal(commitCount,saved)
+assert.equal(post({...home,action:'attendanceBoard'}).data.records[row.id].homeroom,'결석')
+const dayWrite={...daily,action:'attendanceRecord',outboxOwner:info.outboxOwner,operationId:crypto.randomUUID(),
+  field:'homeroom',bulkValue:'출석',target:full.target}
+assert.equal(post(dayWrite).ok,true)
+assert.equal(post(dayWrite).ok,true)
+assert.equal(commitCount,saved+1)
+assert.equal(context.attendanceRosterRows_('2027-01-04',roster).rows[0].id,context.attendanceRosterRows_(today,roster).rows[0].id)
+const frozen=context.attendanceMembers_(roster,[],null,today)
+const packed=JSON.stringify(frozen)
+documents.set('attendanceRosters/test',{data:{payload:packed,digest:context.migrationHash_(packed)}})
+context.migrationBackendContext_.attendanceHistory={rosters:[{from:today,ref:'test'}]}
+roster.length=0
+assert.ok(exportClass(home).data.rows.some(item=>item.name===row.name))
+console.log('PASS account and target binding, duplicate delivery after later edits, preserved export and January rollover')
