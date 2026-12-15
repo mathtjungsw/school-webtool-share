@@ -112,3 +112,13 @@ function bootstrapStaffViews_() {
     return publishStaffViews_(migrationPrimaryRepository_(c),c,true);
   });
 }
+
+// Editor-only entry point. The Apps Script run menu hides functions ending in "_".
+// Never add this operation to a client or a web request handler.
+function prepareStaffReadViews() {
+  const identity = migrationProductionIdentity_();
+  migrationOwnerEvidence_(identity);
+  const result = bootstrapStaffViews_();
+  if (!result || !Number.isSafeInteger(result.changed)) throw Error('STAFF_VIEW_NOT_PUBLISHED');
+  console.log('STAFF_VIEWS_PUBLISHED ' + result.changed);
+}
