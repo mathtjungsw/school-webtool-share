@@ -73,7 +73,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           set({ ...locked, authenticated: false, teacherName: '', expiresAt: '', ready: false })
         }
         if (result.authenticated) await useAppStore.getState().loadConfig(result.teacherName, current)
-        if (current()) set({ ready: true, retryRequired: !!result.retryRequired, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt })
+        const grant = result.authenticated && executiveRoleForName(result.teacherName) && current()
+          ? await window.preview.auth('executive', { name: result.teacherName, session: result.expiresAt }).catch(() => null) : null
+        const restored = grant?.accessToken && grant.role === executiveRoleForName(result.teacherName) && isFuture(grant.expiresAt)
+          ? { executiveRole: grant.role, executiveAccessToken: grant.accessToken, executiveExpiresAt: grant.expiresAt } : locked
+        if (current()) set({ ...restored, ready: true, retryRequired: !!result.retryRequired, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt })
       } catch {
         if (!current()) return
         clearViewer()
@@ -116,6 +120,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const executiveSession = await verifyExecutive(state.teacherName, password)
       if (executiveSession.role !== expectedRole) throw new Error('보호 메뉴 권한을 확인하지 못했습니다.')
+      if (state.expiresAt !== get().expiresAt || state.teacherName !== get().teacherName) return false
+      void window.preview.auth('executive', { name: state.teacherName, session: state.expiresAt, grant: executiveSession }).catch(() => {})
       set({
         executiveRole: executiveSession.role,
         executiveAccessToken: executiveSession.accessToken,
@@ -131,7 +137,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  lockExecutive: () => set({ executiveRole: null, executiveAccessToken: '', executiveExpiresAt: '', error: '' }),
+  lockExecutive: () => {
+    void window.preview.auth('executive', { name: get().teacherName, session: get().expiresAt, clear: true }).catch(() => {})
+    set({ ...locked, error: '' })
+  },
 
   logout: async () => {
     const epoch = ++generation

@@ -12,7 +12,7 @@ import Dashboard from '../pages/Dashboard'
 import { useAppStore } from '../stores/appStore'
 import { useAdminStore } from '../stores/adminStore'
 import { executiveRoleForName, useAuthStore } from '../stores/authStore'
-import { availableMenus } from '../services/navigationPreferences'
+import { availableMenus, menuGroupId } from '../services/navigationPreferences'
 import { useNavigationPreferences } from '../services/useNavigationPreferences'
 
 const NeisPage = lazy(() => import('../pages/NeisPage'))
@@ -57,6 +57,7 @@ const EstimatedSplitScorePage = lazy(() => import('../pages/EstimatedSplitScoreP
 const FormCenterPage = lazy(() => import('../pages/FormCenterPage'))
 const TeacherToolsPage = lazy(() => import('../pages/TeacherToolsPage'))
 const TeacherTransferScorePage = lazy(() => import('../pages/TeacherTransferScorePage'))
+const StudentLookupPage = lazy(() => import('../pages/StudentLookupPage'))
 const StudentLocatorPage = lazy(() => import('../pages/StudentLocatorPage'))
 const SchoolInfoEvaluationPage = lazy(() => import('../pages/SchoolInfoEvaluationPage'))
 const StudentIdentityAuditPage = lazy(() => import('../pages/StudentIdentityAuditPage'))
@@ -116,6 +117,7 @@ const PAGES: Record<string, React.ComponentType> = {
   form_center: FormCenterPage,
   teacher_tools: TeacherToolsPage,
   transfer_score: TeacherTransferScorePage,
+  student_lookup: StudentLookupPage,
   student_locator: StudentLocatorPage,
   schoolinfo_evaluation: SchoolInfoEvaluationPage,
   student_identity_audit: StudentIdentityAuditPage,
@@ -190,6 +192,8 @@ export default function Layout() {
   const menuItems = useMemo(() => availableMenus(navigation.order, navigation.hidden, navigation.shortcuts, isAdmin, !!executiveIdentityRole),
     [navigation.order, navigation.hidden, navigation.shortcuts, isAdmin, executiveIdentityRole])
   const shortcuts = navigation.shortcuts.flatMap(id => menuItems.filter(item => item.id === id))
+    .filter((item,index,all)=>item.id!=='notifier' && item.id!=='operations_notifications' ||
+      all.findIndex(other=>menuGroupId(other.id)===menuGroupId(item.id))===index)
   const catalogMode = page === 'feature_catalog' ? 'catalog' : page === 'feature_overview' ? 'overview' : null
   const viewKey = catalogMode ? 'feature_directory' : isMigrationLab(page) ? page + '-' + labVisit : page
   const logErrorCount = logs.filter(log => log.level === 'error').length

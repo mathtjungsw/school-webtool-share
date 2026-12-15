@@ -40,12 +40,12 @@ function attendanceAction_(body) {
   const earliestDate = attendanceEarliestDate_(today);
   if (body.action === 'attendanceLeadership') {
     if (!leadership) throw Error('교장·교감 보호 메뉴 권한이 필요합니다.');
-    return executiveVerify_({ viewerName: viewer, password: body.password });
+    return executiveVerify_({ viewerName: viewer, password: body.password, staffToken:body.staffToken, mobileParent:body.accessToken });
   }
   let elevated = false;
   if (leadership && body.executiveToken) {
     try {
-      executiveAssertAccess_({ viewerName: viewer, accessToken: body.executiveToken });
+      executiveAssertAccess_({ viewerName: viewer, accessToken: body.executiveToken, staffToken:body.staffToken, mobileParent:body.accessToken });
       elevated = true;
     } catch (_) {}
   }
@@ -75,7 +75,8 @@ function attendanceAction_(body) {
   if (body.allPeriods === true || body.allPeriods === 'true') {
     if (role !== 'homeroom' || attendanceClassId_(group) !== group) throw Error('담임 학급의 하루 출결을 확인해 주세요.');
     if (body.action !== 'attendanceBoard' && body.action !== 'attendanceRecord') throw Error('허용되지 않는 출결 요청입니다.');
-    const value = body.action === 'attendanceRecord' ? attendanceBulkValue_(body, role, true) : null;
+    const closing = body.action === 'attendanceRecord' && body.field === 'closing';
+    const value = body.action === 'attendanceRecord' && !closing ? attendanceBulkValue_(body, role, true) : null;
     let data;
     const boards = Array.from({ length: 7 }, function(_, index) {
       const period = index + 1;
@@ -87,6 +88,7 @@ function attendanceAction_(body) {
     });
     const repo = migrationPrimaryRepository_(config);
     if (body.action === 'attendanceBoard') return attendanceReadDay_(repo, date, boards, body.ifRevision);
+    if (closing) return attendanceClosing_(repo, date, group, boards, staffId, body);
     return attendanceSaveDay_(repo, date, boards, staffId, body.student, value, body);
   }
   const scope = attendanceScope_(date, period, members, viewer);
@@ -160,10 +162,11 @@ function attendanceBoardDocuments_(repo, date, boards) {
     });
   });
   const keys = Array.from(paths).sort(), stored = {
-    docs: new Map(), revision: []
+    docs: new Map(), closed: new Set(), revision: []
   };
   for (let i = 0; i < keys.length; i += 100) repo.batchGet(keys.slice(i, i + 100)).forEach(function(record) {
     if (!record) return;
+    if (record.data.closed === true && record.path.includes('/notes/')) stored.closed.add(record.path.split('/').pop());
     stored.docs.set(record.path, record.data.values || {});
     stored.revision.push([record.path, record.updateTime]);
   });
@@ -194,6 +197,7 @@ function attendanceReadBoard_(repo, date, period, rows, ifRevision) {
     });
     records[row.id] = current;
     const publicRow = { id: row.id, name: row.name, classId: row.classId, number: row.number };
+    if (stored.closed.has(row.classId)) publicRow.closed = true;
     if (row.lesson) publicRow.lesson = attendancePublicLesson_(row.lesson);
     if (row.exception) publicRow.exception = row.exception;
     return publicRow;
@@ -222,8 +226,34 @@ function attendanceReadDay_(repo, date, boards, ifRevision) {
       };
     });
   });
-  return { students: Array.from(students.values()), revision: revision, target:attendanceTarget_(boards),
+  return { closed: stored.closed.size > 0, students: Array.from(students.values()), revision: revision, target:attendanceTarget_(boards),
     periodTargets:Object.fromEntries(boards.map(board=>[board.period,attendanceTarget_([board])])) };
+}
+
+// The class note document doubles as the class/day revision. A closing and
+// every mark touching this class compete on the same Firestore precondition.
+function attendanceClosing_(repo, date, group, boards, staffId, body) {
+  const path = 'attendanceDays/' + date + '/notes/' + group;
+  const before = repo.get(path);
+  const report = attendanceReadDay_(repo, date, boards);
+  const close = body.value === 'close';
+  if ((!close && body.value !== 'reopen') || report.closed === close || body.revision !== report.revision)
+    throw Error('출결이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.');
+  if (close) {
+    let count = 0;
+    report.students.forEach(function(student) {
+      Object.values(student.periods).forEach(function(slot) {
+        if (slot.exception === '수업 없음') return;
+        count++;
+        if (!slot.homeroom || slot.homeroom === '미확인' || (slot.lesson ? slot.homeroom !== slot.subject : slot.exception !== '자습'))
+          throw Error('미입력·수업 미배정·불일치를 먼저 확인해 주세요.');
+      });
+    });
+    if (!count) throw Error('마감할 수업이 없습니다.');
+  }
+  repo.commit([{path:path, updateTime:before && before.updateTime, createOnly:!before,
+    data:Object.assign({},before && before.data,{closed:close,changedBy:staffId,changedAt:new Date().toISOString()})}]);
+  return { closed: close };
 }
 
 function attendanceBulkValue_(body, role, allPeriods) {
@@ -254,6 +284,7 @@ function attendanceSaveRecord_(repo, date, period, role, rows, staffId, body) {
   const field = body.field;
   if (body.allPresent === true || body.bulkValue !== undefined) {
     const value = attendanceBulkValue_(body, role, false);
+    if (field !== role) throw Error('담당 출결만 수정할 수 있습니다.');
     const eligible = rows.filter(function(row) { return row.exception !== '수업 없음'; });
     if (!eligible.length) throw Error('출결을 입력할 학생이 없습니다.');
     attendanceUpdateRecords_(repo, date, [{ period: period, rows: eligible }], staffId, field, value, body, [{period:period,rows:rows}]);
@@ -280,7 +311,9 @@ function attendanceUpdateRecords_(repo, date, boards, staffId, field, value, bod
   }
   const entry = { value: value, actor: staffId, updatedAt: new Date().toISOString() };
   for (let attempt = 0; attempt < 3; attempt++) {
-    const current = receipt ? repo.batchGet(paths.concat(receipt)) : paths.length === 1 ? [repo.get(paths[0])] : repo.batchGet(paths);
+    const guards = Array.from(new Set(boards.flatMap(board => board.rows.map(row => attendanceRecordPath_(date, board.period, row, 'note')))));
+    const keys = Array.from(new Set(paths.concat(guards)));
+    const current = repo.batchGet(receipt ? keys.concat(receipt) : keys);
     if (receipt) {
       const prior=current.pop();
       if (prior) {
@@ -288,6 +321,10 @@ function attendanceUpdateRecords_(repo, date, boards, staffId, field, value, bod
         return;
       }
     }
+    guards.forEach(function(path) {
+      const doc = current[keys.indexOf(path)];
+      if (doc && doc.data.closed) throw Error('이미 마감한 학급입니다. 담임이 마감을 해제한 후 다시 입력해 주세요.');
+    });
     const changes = [];
     boards.forEach(function(board, index) {
       const existing = current[index], values = Object.assign({}, existing && existing.data.values);
@@ -295,6 +332,12 @@ function attendanceUpdateRecords_(repo, date, boards, staffId, field, value, bod
       if (!changed.length) return;
       changed.forEach(function(row) { values[row.id] = entry; });
       changes.push({ path: paths[index], data: { values: values }, updateTime: existing && existing.updateTime, createOnly: !existing });
+    });
+    if (changes.length) guards.forEach(function(path) {
+      if (paths.includes(path)) return;
+      const doc = current[keys.indexOf(path)];
+      changes.push({ path:path, data:Object.assign({},doc && doc.data,{stamp:Utilities.getUuid()}),
+        updateTime:doc && doc.updateTime,createOnly:!doc });
     });
     if (receipt) changes.push({path:receipt,data:{digest:digest,day:date},createOnly:true});
     if (!changes.length) return;

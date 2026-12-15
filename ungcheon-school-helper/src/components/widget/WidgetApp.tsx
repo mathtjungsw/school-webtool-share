@@ -57,6 +57,7 @@ import QRCode from "qrcode";
 import { useAppStore } from "../../stores/appStore";
 import UpdateStatus from '../UpdateStatus';
 import { useAuthStore } from "../../stores/authStore";
+import { noticeKey } from "../../workCenter/types";
 import { useNoticeStore, watchSchoolNotices } from "../../stores/noticeStore";
 import {
   getWidgetAttendanceSummaries,
@@ -116,17 +117,13 @@ import {
 } from "../../services/widgetViewModel";
 import {
   addWidgetQuickMemo,
-  addWidgetQuickSnippet,
   loadWidgetQuickMemos,
-  loadWidgetQuickSnippets,
   quickMemoToPersonalTaskDraft,
   removeWidgetQuickMemo,
-  removeWidgetQuickSnippet,
   toggleWidgetQuickMemo,
   updateWidgetQuickMemo,
   type QuickMemo,
   type QuickMemoRetention,
-  type QuickSnippet,
   type WidgetLocalConfigAdapter,
 } from "../../services/widgetLocalData";
 import { useWeather } from "../useWeather";
@@ -463,7 +460,7 @@ export default function WidgetApp() {
   const config = useAppStore(state => state.config);
   const auth = useAuthStore();
   const notices = useNoticeStore(state => state.notices);
-  const lastReadId = useNoticeStore(state => state.lastReadId);
+  const reads = useNoticeStore(state => state.reads);
   const [settings, setSettings] = useState<WidgetSettings>(DEFAULT_WIDGET_SETTINGS);
   const shellRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -504,7 +501,6 @@ export default function WidgetApp() {
   const [hiddenMenus, setHiddenMenus] = useState<string[]>([]);
   const [luckyCard, setLuckyCard] = useState<LocalLuckyCard | null>(null);
   const [memos, setMemos] = useState<QuickMemo[]>([]);
-  const [snippets, setSnippets] = useState<QuickSnippet[]>([]);
   const [localBusy, setLocalBusy] = useState(false);
   const [briefingDisplay, setBriefingDisplay] = useState<BriefingDisplayState>({
     date: "",
@@ -546,13 +542,9 @@ export default function WidgetApp() {
   const refreshLocal = useCallback(async () => {
     const generation = ++localGenerationRef.current;
     const teacher = auth.teacherName;
-    const [nextMemos, nextSnippets] = await Promise.all([
-      loadWidgetQuickMemos(widgetLocalAdapter, ymd()),
-      loadWidgetQuickSnippets(widgetLocalAdapter),
-    ]);
+    const nextMemos = await loadWidgetQuickMemos(widgetLocalAdapter, ymd());
     if (generation !== localGenerationRef.current || teacher !== activeTeacherRef.current) return;
     setMemos(nextMemos);
-    setSnippets(nextSnippets);
   }, [auth.teacherName, widgetLocalAdapter]);
 
   const refresh = useCallback(async (force = false) => {
@@ -788,7 +780,7 @@ export default function WidgetApp() {
   }, []);
 
   useEffect(() => {
-    if (auth.authenticated && auth.teacherName) return watchSchoolNotices();
+    if (auth.authenticated && auth.teacherName) return watchSchoolNotices(auth.teacherName);
   }, [auth.authenticated, auth.teacherName]);
 
   useEffect(() => {
@@ -814,7 +806,6 @@ export default function WidgetApp() {
     setPendingChanges(0);
     setChangeAlerts([]);
     setMemos([]);
-    setSnippets([]);
     setLuckyCard(null);
     setOpenPanel(null);
     setSyncing(false);
@@ -914,14 +905,14 @@ export default function WidgetApp() {
   );
   const noticeAlerts = useMemo<WidgetAlertSummary[]>(
     () => notices
-      .filter(item => item.id > lastReadId)
+      .filter(item => item.id > 0 && !reads[noticeKey(item)])
       .map(item => ({
         id: `notice-${item.id}`,
         title: item.title,
         meta: [item.date, item.body].filter(Boolean).join(" · "),
         kind: "notice",
       })),
-    [notices, lastReadId],
+    [notices, reads],
   );
   const alertItems = useMemo(
     () => [...noticeAlerts, ...changeAlerts].slice(0, 20),
@@ -1123,23 +1114,6 @@ export default function WidgetApp() {
       setLocalBusy(false);
     }
   };
-  const addSnippet = async (label: string, text: string) => {
-    setLocalBusy(true);
-    try {
-      setSnippets(await addWidgetQuickSnippet(label, text, widgetLocalAdapter));
-    } finally {
-      setLocalBusy(false);
-    }
-  };
-  const deleteSnippet = async (id: string) => {
-    setLocalBusy(true);
-    try {
-      setSnippets(await removeWidgetQuickSnippet(id, widgetLocalAdapter));
-    } finally {
-      setLocalBusy(false);
-    }
-  };
-
   if (!auth.ready || !auth.authenticated || dataOwner !== auth.teacherName) {
     const needsLogin = auth.ready && !auth.authenticated;
     return (
@@ -1289,15 +1263,13 @@ export default function WidgetApp() {
     ),
     "quick-tools": (
       <WidgetQuickTools
-        snippets={snippets}
+        key={auth.teacherName}
         busy={localBusy}
         onGenerateQr={value => QRCode.toDataURL(value, {
           width: 240,
           margin: 2,
           color: { dark: "#172033", light: "#ffffff" },
         })}
-        onAddSnippet={addSnippet}
-        onDeleteSnippet={deleteSnippet}
       />
     ),
     "end-of-day": (

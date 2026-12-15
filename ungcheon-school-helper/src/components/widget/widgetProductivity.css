@@ -330,8 +330,6 @@
 .widget-tool-inline-input button,
 .widget-tool-button-row button,
 .widget-tool-button-row a,
-.widget-snippet-editor > button,
-.widget-copy-all,
 .widget-productivity-open-link {
   display: inline-flex;
   align-items: center;
@@ -354,8 +352,7 @@
 }
 
 .widget-primary-mini-button,
-.widget-tool-inline-input button,
-.widget-snippet-editor > button {
+.widget-tool-inline-input button {
   border-color: #2563eb;
   background: #2563eb;
   color: #fff;
@@ -363,9 +360,7 @@
 
 .widget-primary-mini-button:disabled,
 .widget-tool-inline-input button:disabled,
-.widget-tool-button-row button:disabled,
-.widget-snippet-editor > button:disabled,
-.widget-copy-all:disabled {
+.widget-tool-button-row button:disabled {
   cursor: not-allowed;
   opacity: .42;
 }
@@ -485,7 +480,6 @@
 .widget-weather-actions,
 .widget-task-priority-list,
 .widget-memo-list,
-.widget-snippet-list,
 .widget-end-of-day ul {
   margin: 0;
   padding: 0;
@@ -614,13 +608,7 @@
 }
 
 .widget-memo-editor textarea,
-.widget-snippet-editor input,
-.widget-snippet-editor textarea,
-.widget-tool-inline-input input,
-.widget-student-tool textarea,
-.widget-date-fields input,
-.widget-period-expression input,
-.widget-text-tool textarea {
+.widget-tool-inline-input input {
   width: 100%;
   border: 1px solid #b8c5d4;
   border-radius: 7px;
@@ -631,10 +619,7 @@
   font-size: 9px;
 }
 
-.widget-memo-editor textarea,
-.widget-snippet-editor textarea,
-.widget-student-tool textarea,
-.widget-text-tool textarea {
+.widget-memo-editor textarea {
   display: block;
   padding: 6px;
   resize: vertical;
@@ -642,13 +627,7 @@
 }
 
 .widget-memo-editor textarea:focus,
-.widget-snippet-editor input:focus,
-.widget-snippet-editor textarea:focus,
-.widget-tool-inline-input input:focus,
-.widget-student-tool textarea:focus,
-.widget-date-fields input:focus,
-.widget-period-expression input:focus,
-.widget-text-tool textarea:focus {
+.widget-tool-inline-input input:focus {
   border-color: #2563eb;
   box-shadow: 0 0 0 2px rgba(37, 99, 235, .13);
 }
@@ -709,7 +688,7 @@
 
 .widget-tool-tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: 1fr 2fr;
   gap: 2px;
   margin-top: 5px;
   padding: 2px;
@@ -729,7 +708,7 @@
   background: transparent;
   color: #475569;
   cursor: pointer;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 850;
 }
 
@@ -744,42 +723,9 @@
 .widget-qr-result small { color: #475569; font-size: 8px; font-weight: 700; line-height: 1.4; }
 .widget-qr-result .widget-tool-button-row { flex-basis: 100%; justify-content: flex-end; margin-top: 0; }
 
-.widget-snippet-editor { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; align-items: start; gap: 4px; }
-.widget-snippet-editor input { padding: 5px; }
-.widget-snippet-editor textarea { min-height: 44px; resize: none; }
-.widget-snippet-editor > button { align-self: stretch; padding: 4px 6px; }
-.widget-snippet-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; margin-top: 5px; }
-.widget-snippet-list li { min-width: 0; display: flex; border: 1px solid #dbe3ec; border-radius: 6px; background: #fff; }
-.widget-snippet-copy { min-width: 0; flex: 1; display: flex; align-items: center; gap: 3px; padding: 4px 5px; border: 0; background: transparent; color: #1e3a5f; cursor: pointer; font-size: 9px; font-weight: 800; }
-.widget-snippet-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.widget-snippet-delete { width: 23px; display: grid; place-items: center; border: 0; border-left: 1px solid #e2e8f0; background: #f8fafc; color: #64748b; cursor: pointer; }
-
-.widget-student-tool textarea,
-.widget-text-tool textarea { resize: none; }
 .widget-tool-button-row { display: flex; gap: 4px; margin-top: 4px; }
 .widget-tool-button-row button,
-.widget-tool-button-row a,
-.widget-copy-all { padding: 4px 7px; }
-.widget-tool-output { max-height: 72px; overflow: auto; margin: 5px 0 0; padding: 5px; border: 1px solid #dbe3ec; border-radius: 6px; background: #f8fafc; color: #172033; font-size: 9px; line-height: 1.45; white-space: pre-wrap; }
-.widget-tool-note { display: block; margin-top: 4px; color: #64748b; font-size: 8px; line-height: 1.35; }
-
-.widget-date-fields { display: grid; grid-template-columns: 1fr 1fr 66px; gap: 4px; }
-.widget-date-fields label { display: grid; gap: 2px; color: #475569; font-size: 8px; font-weight: 800; }
-.widget-date-fields input { min-width: 0; padding: 4px; font-size: 9px; }
-.widget-tool-check { display: flex; align-items: center; gap: 3px; margin-top: 4px; color: #334155; font-size: 9px; font-weight: 750; }
-.widget-period-result { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
-.widget-period-result span { padding: 5px; border-radius: 6px; background: #eff6ff; color: #334155; font-size: 9px; }
-.widget-period-result b { color: #1e40af; font-size: 10px; }
-.widget-period-expression { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; margin-top: 4px; }
-.widget-period-expression input { min-width: 0; padding: 5px 6px; }
-.widget-period-expression span { padding: 4px 5px; border-radius: 6px; background: #ecfdf5; color: #475569; font-size: 8px; white-space: nowrap; }
-.widget-period-expression b { color: #047857; font-size: 9px; }
-
-.widget-text-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; margin-top: 4px; }
-.widget-text-stats span { padding: 4px; border-radius: 6px; background: #f1f5f9; color: #475569; font-size: 8px; text-align: center; }
-.widget-text-stats b { display: block; margin-top: 1px; color: #172033; font-size: 9px; }
-.widget-copy-all { margin-top: 4px; }
-
+.widget-tool-button-row a { padding: 4px 7px; }
 /* Density is applied by WidgetApp to the module stack or shell. */
 .widget-density-compact .widget-productivity-section,
 [data-widget-density="compact"] .widget-productivity-section { padding: 5px 6px; border-radius: 9px; }
@@ -804,10 +750,7 @@
 
 @media (max-width: 370px) {
   .widget-weather-actions,
-  .widget-shortcut-picker,
-  .widget-snippet-list { grid-template-columns: 1fr; }
+  .widget-shortcut-picker { grid-template-columns: 1fr; }
   .widget-shortcut-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .widget-snippet-editor { grid-template-columns: 1fr auto; }
-  .widget-snippet-editor textarea { grid-column: 1 / -1; grid-row: 2; }
 }
 

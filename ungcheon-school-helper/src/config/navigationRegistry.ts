@@ -63,6 +63,7 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'yaja_attendance', label: '야자 도장판', icon: ClipboardCheck, assistantCategory: '웅천고 도우미 실험실', description: '야간자율학습 출석 QR을 열고 담당 학년의 출석 도장을 확인합니다.', preview: 'check', searchAliases: ['야자 출석', '야간자율학습', '야간 자율학습', '야자 QR'] },
   { id: 'attendance_print', label: '출석부 출력', icon: UsersRound, assistantCategory: '학사·기록', description: '학급·과목·담당 교사별 출석부를 인쇄하거나 엑셀로 저장합니다.', preview: 'table', searchAliases: ['학급 출석부', '수업 출석부', '교사별 출석부'] },
   { id: 'volunteer_work', label: '봉사활동 업무', icon: HeartHandshake, assistantCategory: '학생·학사', description: '반별·부서별 봉사활동 확인서를 발급하고 나이스 시수와 대조합니다.', preview: 'document', searchAliases: ['봉사활동 확인서', '봉사 검증'] },
+  { id: 'student_lookup', label: '학번·이름 검색기', icon: SearchCheck, assistantCategory: '학사·기록', description: '학번과 이름을 섞어 붙여넣고 학생 명렬에서 한 번에 찾습니다.', preview: 'search', searchAliases: ['학번 검색', '이름 검색', '학생 일괄 조회', '동명이인'] },
   { id: 'student_locator', label: '학생 위치 찾기', icon: SearchCheck, assistantCategory: '학사·기록', description: '학번이나 이름으로 조회해 해당 교시 학생의 수업과 교실을 찾습니다.', preview: 'search', searchAliases: ['현재 교실', '학생 수업 찾기'] },
   { id: 'schoolinfo_evaluation', label: '타학교 평가계획', icon: Building2, assistantCategory: '학사·평가', description: '학교알리미에서 다른 학교의 교과 평가계획을 찾아봅니다.', preview: 'search', searchAliases: ['다른 학교 평가계획', '학교알리미'] },
   { id: 'student_identity_audit', label: '학생 학번·이름 교정기', icon: ScanSearch, assistantCategory: '학사·기록', description: '명단의 학번과 이름이 바르게 연결됐는지 확인하고 수정합니다.', preview: 'table', searchAliases: ['학번 이름 오류', '명단 교정'] },

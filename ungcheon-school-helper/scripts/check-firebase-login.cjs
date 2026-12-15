@@ -93,6 +93,7 @@ async function run(){
     await seed('readViews/status',markers)
     const result=await login.firebaseLogin(name,password,channel,transport)
     const token=result.token
+    assert.match(token,/^fl2\./)
     const read=(kind,force=false)=>login.readStaffView(name,token,kind,force)
     const beforeViews=viewCalls
     const [notice,personal,duplicate]=await Promise.all([read('notices'),read('schedule'),read('schedule')])
@@ -126,7 +127,7 @@ async function run(){
     assert.ok(proof,'stored receipt')
     assert.ok(proof.channel===channel && proof.owner===ctx.loginDigest_('ungcheon.staff.v1/'+ctx.loginDigest_(name)),'receipt metadata')
     assert.ok(decodeURIComponent(token.slice(69))===name,'name roundtrip')
-    assert.ok(Math.abs(Date.parse(result.expiresAt)-Date.now()-(channel==='pc'?120:72)*3600000)<10000)
+    assert.ok(Math.abs(Date.parse(result.expiresAt)-Date.now()-360*3600000)<10000)
     const url=db+'/schools/ungcheon/'+last.update.name.split('/ungcheon/')[1]
     assert.equal((await fetch(url,{headers:{Authorization:bearer}})).status,403)
     const spoof=structuredClone(last)
@@ -134,6 +135,10 @@ async function run(){
     spoof.update.fields.owner.stringValue='0'.repeat(64)
     assert.equal((await submit(spoof)).status,403)
     const key=channel==='pc'?ctx.staffSessionKey_(token):'UNG_MOBILE_SESSION_'+ctx.sha256_(token).slice(0,40)
+    const legacy='fl1.'+token.slice(4)
+    const legacyProof={...proof,issued:new Date(Date.now()-((channel==='pc'?120:72)+1)*3600000)}
+    records.set('loginTickets/'+ctx.loginDigest_(legacy),{data:legacyProof})
+    assert.equal(ctx.loginReceipt_(legacy,channel,key+'legacy',name),null)
     const pc=()=>ctx.staffRequire_({staffToken:token}).name
     const mobile=()=>ctx.mobileAssertAccess_({viewerName:name,accessToken:token})
     const verify=channel==='pc'?pc:mobile

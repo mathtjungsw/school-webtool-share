@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { noticeKey } from '../workCenter/types'
+import { hubRequest } from '../services/schoolHub'
+import { syncNoticeReads } from '../stores/noticeStore'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   AlertCircle, Check, ChevronLeft, Link2, Megaphone, MessageSquareText,
   LogOut, Minus, Search, ScrollText, Square, X, PanelsTopLeft,
@@ -10,6 +13,7 @@ import schoolLogo from '../assets/ungcheon-logo.png'
 import { useAuthStore } from '../stores/authStore'
 import TimetableChangeNotifications from './TimetableChangeNotifications'
 
+const Center=lazy(()=>import('../workCenter/Center'))
 export default function TitleBar({
   currentPage,
   onNavigate,
@@ -32,6 +36,8 @@ export default function TitleBar({
   const updateNone = useAppStore(state => state.updateNone)
   const updateError = useAppStore(state => state.updateError)
   const clearUpdateError = useAppStore(state => state.clearUpdateError)
+  const name=useAuthStore(s=>s.teacherName)
+  const [work,show]=useState(false)
   const logout = useAuthStore(state => state.logout)
 
   useEffect(() => { window.electron?.getVersion().then(setVersion) }, [])
@@ -58,6 +64,9 @@ export default function TitleBar({
         </button>
         <TopNav active={currentPage === 'school_hub'} onClick={() => onNavigate('school_hub')} icon={<Link2 size={11} />}>학교 공유 링크</TopNav>
         <TopNav active={currentPage === 'feature_requests'} onClick={() => onNavigate('feature_requests')} icon={<MessageSquareText size={11} />}>기능개선</TopNav>
+        <TopNav active={work} onClick={()=>show(true)}>업무센터</TopNav>
+        {work && <Suspense fallback={<span>여는 중…</span>}><Center name={name} onClose={()=>show(false)} sync={syncNoticeReads}
+          request={(action,body)=>hubRequest({...body,action})}/></Suspense>}
         <NoticeButton />
         <TimetableChangeNotifications />
         <button type="button" onClick={() => window.electron?.showWidget()} className="no-drag flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] text-slate-400 hover:text-white hover:bg-white/5" title="바탕화면 미니 대시보드 열기">
@@ -112,9 +121,9 @@ function TopNav({
 
 function NoticeButton() {
   const notices = useNoticeStore(state => state.notices)
-  const lastReadId = useNoticeStore(state => state.lastReadId)
+  const reads = useNoticeStore(state => state.reads)
   const openCenter = useNoticeStore(state => state.openCenter)
-  const unread = notices.filter(notice => notice.id > lastReadId).length
+  const unread = notices.filter(notice => notice.id > 0 && !reads[noticeKey(notice)]).length
   return (
     <button onClick={openCenter} className="no-drag relative flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] text-slate-400 hover:text-white hover:bg-white/5">
       <Megaphone size={11} />공지

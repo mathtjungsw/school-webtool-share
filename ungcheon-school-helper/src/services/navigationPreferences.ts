@@ -4,6 +4,12 @@ import { NAVIGATION_BY_ID, NAVIGATION_ITEMS } from '../config/navigationRegistry
 export const MAIN_MENU_IDS = ['dashboard', 'feature_catalog', 'feature_overview', 'settings']
 export const EXECUTIVE_MENU_IDS = ['executive_live_classes', 'executive_teacher_schedule']
 export const LEGACY_MENU_LINKS = ['notifier', 'pdf_extractor', 'file_parser']
+export function menuGroupId(id:string) {
+  if(id==='notifier')return 'operations_notifications'
+  if(id==='file_parser'||id==='pdf_extractor')return 'excel_processor'
+  if(id==='ungcheon_library')return 'school_seoga'
+  return id
+}
 export const SHORTCUTS_KEY = 'navigation.shortcuts.v1'
 export const HIDDEN_MENUS_KEY = 'sidebar.hiddenMenus.v1'
 
@@ -42,7 +48,7 @@ export const MENU_GROUPS = [
   { id: 'migration_lab', label: '웅천고 도우미 실험실', items: [...MIGRATION_LAB_IDS] },
   { id: 'schedule', label: '일정·시간표', items: ['calendar', 'timetable_swap', 'mini_widget', 'operations_notifications', 'notifier'] },
   { id: 'school', label: '학교운영', items: ['staff_tasks', 'mandatory_training', 'audit_evidence', 'school_hub', 'staff_roster', 'committees', 'feature_requests', 'form_center', 'admin_center'] },
-  { id: 'student', label: '학생·학사', items: ['student_timetable', 'attendance_print', 'volunteer_work', 'student_locator', 'student_identity_audit', 'subject_remarks_print', 'record_privacy_blind'] },
+  { id: 'student', label: '학생·학사', items: ['student_timetable', 'attendance_print', 'volunteer_work', 'student_lookup', 'student_locator', 'student_identity_audit', 'subject_remarks_print', 'record_privacy_blind'] },
   { id: 'evaluation', label: '평가·교육과정', items: ['grade_preview', 'estimated_split_score', 'curriculum', 'schoolinfo_evaluation'] },
   { id: 'admissions', label: '진학·대입', items: ['admission_results', 'recommended_subjects', 'gyeongnam_curriculum', 'performance_assessment_guide', 'saenggibu_generator', 'university_webzines', 'average_grade_calculator', 'admission_success_cases'] },
   { id: 'reading', label: '독서교육', items: ['university_recommended_books'] },

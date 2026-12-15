@@ -86,7 +86,7 @@ function harness(options = {}) {
   // This suite exercises the existing mobile/executive domain contracts.
   // The new common staff dispatcher is independently tested in check-staff-auth.cjs.
   const context = vm.createContext({
-    staffRequire_: function() { return { name: '테스트교사' }; },
+    staffRequire_: function(body) { return { name: body.staffToken === 'fixture-principal' ? '류희열' : '테스트교사' }; },
     Date: class extends realDate {
       constructor(...args) { super(...(args.length ? args : [clock])); }
       static now() { return clock; }
@@ -181,13 +181,13 @@ test('service v44+, current desktop version and earlier desktop/mobile release n
   assert.equal(h.post({ action: 'health' }).data.version, h.constants.version);
 });
 
-test('name/password login creates 72-hour session without resetting existing secrets or live sessions', () => {
+test('name/password login creates 360-hour session without resetting existing secrets or live sessions', () => {
   const h = harness();
   const before = [...h.properties];
   const result = h.login();
   assert.equal(result.ok, true);
   assert.equal(result.data.verified, true);
-  assert.equal(realDate.parse(result.data.expiresAt) - h.now(), 72 * 3600000);
+  assert.equal(realDate.parse(result.data.expiresAt) - h.now(), 360 * 3600000);
   assert.ok(result.data.accessToken);
   before.forEach(([key, value]) => assert.equal(h.properties.get(key), value));
   assert.deepEqual(h.deleted, []);
@@ -225,8 +225,19 @@ test('missing, mismatched and expired sessions provide a machine-readable expiry
     assert.equal(result.errorCode, 'MOBILE_SESSION_EXPIRED');
     assert.match(result.error, /로그인이 만료/);
   }
-  h.advance(72 * 3600000);
+  h.advance(360 * 3600000);
   assert.equal(h.post(h.request()).code, 'MOBILE_SESSION_EXPIRED');
+});
+
+test('a fresh session works until day 15 while the prior session keeps its original deadline', () => {
+  const h=harness();
+  const next=h.request({accessToken:h.login().data.accessToken});
+  h.advance(72*3600000);
+  assert.equal(h.post(h.request()).code,'MOBILE_SESSION_EXPIRED');
+  h.advance((360-72)*3600000-1);
+  assert.equal(h.post(next).ok,true);
+  h.advance(1);
+  assert.equal(h.post(next).code,'MOBILE_SESSION_EXPIRED');
 });
 
 test('contract 3 retains all event sources and only the selected teacher timetable', () => {
@@ -283,16 +294,23 @@ test('executive menu uses a separate expiring server session without touching mo
   const h = harness();
   h.rows.교원명렬.push({ id: 'principal-1', name: '류희열', position: '교장' });
   const mobilePasswordHash = h.properties.get('UNG_MOBILE_SHARED_PASSWORD_HASH');
-  const login = h.post({ action: 'verifyExecutive', viewerName: '류희열', password: String(0).repeat(4) });
+  const login = h.post({ staffToken: 'fixture-principal', action: 'verifyExecutive', viewerName: '류희열', password: String(0).repeat(4) });
   assert.equal(login.ok, true);
   assert.equal(login.data.role, 'principal');
+  assert.equal(Date.parse(login.data.expiresAt) - h.now(), 360 * 3600000);
   assert.ok(login.data.accessToken);
-  const protectedBundle = h.post({ action: 'getExecutiveScheduleBundle', viewerName: '류희열', accessToken: login.data.accessToken });
+  const protectedBundle = h.post({ action: 'getExecutiveScheduleBundle', staffToken: 'fixture-principal', viewerName: '류희열', accessToken: login.data.accessToken });
   assert.equal(protectedBundle.ok, true);
+  assert.equal(h.post({action:'getExecutiveScheduleBundle',staffToken:'other-session',viewerName:'류희열',accessToken:login.data.accessToken}).code,'EXECUTIVE_SESSION_EXPIRED');
   assert.equal(protectedBundle.data.viewerName, '류희열');
   assert.equal(protectedBundle.data.timetable.teachers.length, 2);
   assert.equal(h.properties.get('UNG_MOBILE_SHARED_PASSWORD_HASH'), mobilePasswordHash);
-  assert.equal(h.post({ action: 'getExecutiveScheduleBundle', viewerName: '류희열', accessToken: '' }).code, 'EXECUTIVE_SESSION_EXPIRED');
+  assert.equal(h.post({ action: 'getExecutiveScheduleBundle', staffToken: 'fixture-principal', viewerName: '류희열', accessToken: '' }).code, 'EXECUTIVE_SESSION_EXPIRED');
+  h.advance(360 * 3600000 - 1);
+  const request={action:'getExecutiveScheduleBundle',staffToken:'fixture-principal',viewerName:'류희열',accessToken:login.data.accessToken};
+  assert.equal(h.post(request).ok,true);
+  h.advance(1);
+  assert.equal(h.post(request).code,'EXECUTIVE_SESSION_EXPIRED');
 });
 
 test('attendance uses the actual third-grade course roster and reports partial homeroom completion', () => {
@@ -601,7 +619,7 @@ test('additional login identity can use mobile schedules without a staff roster 
   vm.runInContext('const STAFF_ADDITIONAL_LOGIN_NAME_HASHES = [__additionalHash];', h.context);
   const login = h.login({ viewerName: extraName });
   assert.equal(login.ok, true);
-  assert.ok(Math.abs(Date.parse(login.data.expiresAt) - h.now() - 72 * 3600000) < 10000);
+  assert.ok(Math.abs(Date.parse(login.data.expiresAt) - h.now() - 360 * 3600000) < 10000);
   assert.equal(h.login({ viewerName: extraName, password: 'synthetic-wrong-input' }).ok, false);
   assert.equal(h.login({ viewerName: '미등록추가이름' }).ok, false);
   const request = h.request({ viewerName: extraName, accessToken: login.data.accessToken });

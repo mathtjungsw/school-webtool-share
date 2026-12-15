@@ -284,7 +284,7 @@ export default function UngcheonSettingsPage() {
           </div>
           <p className="mt-3 select-text break-all text-xs font-semibold text-sky-900">{previewMode ? '이 PC의 시험 서버에서 모바일 화면을 엽니다.' : MOBILE_SCHEDULE_URL}</p>
           <ul className="mt-3 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-slate-700">
-            <li>본인 이름과 학교에서 안내받은 공통 비밀번호로 로그인하며, 로그인은 72시간 유지됩니다.</li>
+            <li>본인 이름과 학교에서 안내받은 공통 비밀번호로 로그인하며, 로그인은 15일(360시간) 유지됩니다.</li>
               <li>새 주소를 스마트폰에서 열고 ‘홈 화면에 추가’를 누르세요. 기존 챗사이트와 같은 일정을 보며, 새 주소의 첫 로그인은 별도로 필요합니다.</li>
             <li>학교 공유자료를 조회만 하며, 모바일에서는 일정을 수정하거나 NEIS API를 직접 호출하지 않습니다.</li>
           </ul>

@@ -54,7 +54,7 @@ export function friendlyLoginError(error: unknown) {
 }
 
 export async function secureReadAction<T>(action: string, payload: Record<string, unknown> = {}, signal?: AbortSignal, onHint?: (hint?: DirectHint)=>void): Promise<T> {
-  if (!['verifyMobileViewer', 'logoutMobileViewer','getMobileResource', 'getMobileScheduleBundle', 'getMobileAttendanceRoster'].includes(action)) throw new Error('허용되지 않는 모바일 조회입니다.')
+  if (!['verifyMobileViewer', 'logoutMobileViewer','getMobileResource', 'getMobileScheduleBundle', 'getMobileAttendanceRoster','getWorkCenter','setNoticeRead','submitStaffChecklist'].includes(action)) throw new Error('허용되지 않는 모바일 조회입니다.')
   const controller = new AbortController()
   let timedOut = false
   const abort = () => controller.abort()

@@ -85,7 +85,7 @@ const DEFAULT_MODULE_VISIBILITY: Record<WidgetModuleId, boolean> = {
   shortcuts: false,
   weather: false,
   tasks: true,
-  'quick-tools': false,
+  'quick-tools': true,
   'end-of-day': false,
 }
 

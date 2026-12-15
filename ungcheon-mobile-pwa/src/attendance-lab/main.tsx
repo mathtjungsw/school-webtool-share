@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { DailyReview, schoolPeriod, visibleStudents } from './DailyReview'
+import { SESSION_KEY, readStoredSession } from '../session'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, CalendarDays, ClipboardCheck, FlaskConical, GraduationCap, RefreshCw, UsersRound } from 'lucide-react'
 import type {
@@ -177,7 +179,7 @@ export function Board({ token, selection, role, readOnly, executiveToken, histor
       <div><h2>학생 출결 <span>{board ? `${rows.length}명` : ''}</span></h2>
         <p>{readOnly ? '교장·교감 전체 조회 · 읽기 전용' : role === 'homeroom' ? '담임 출결과 비고를 입력합니다.' : '담임 기록을 참고해 교과 출결을 입력합니다.'}</p></div>
       {board && <div className="lab-counts">
-        {!IS_ATTENDANCE_PREVIEW && !readOnly && rows.some(row => row.exception !== '수업 없음') && (
+        {!IS_ATTENDANCE_PREVIEW && !readOnly && !rows.some(r=>r.closed) && rows.some(row => row.exception !== '수업 없음') && (
           <>
             <button type="button" className="lab-bulk-present" onClick={() => void markAll('출석')}><ClipboardCheck size={16} aria-hidden="true" />전체 출석</button>
             <button type="button" className="lab-refresh" onClick={() => void markAll('미확인')}>전체 미입력</button>
@@ -206,11 +208,11 @@ export function Board({ token, selection, role, readOnly, executiveToken, histor
         const record: LabRecord = board?.records[row.id] ?? {}
         return <div className="lab-row lab-student" role="row" key={row.id}>
           <div className="lab-identity" role="cell"><small>{row.classId.replace('-', '학년 ')}반 · {row.number}번</small><strong>{row.name}</strong>
-            {needsComparison(row) && <span className="lab-badge mismatch">기록 다름</span>}</div>
+            {row.closed && <span className="lab-badge neutral">마감</span>}{needsComparison(row) && <span className="lab-badge mismatch">기록 다름</span>}</div>
           <div className="lab-course" role="cell">{row.lesson ? <Lesson lesson={row.lesson} /> : <span className="lab-badge neutral">{row.exception}</span>}</div>
-          {(['homeroom', 'subject'] as const).map(field => <AttendanceCell key={field} row={row} field={field} value={statusOf(row, field)} editable={!readOnly && role === field}
+          {(['homeroom', 'subject'] as const).map(field => <AttendanceCell key={field} row={row} field={field} value={statusOf(row, field)} editable={!readOnly && !row.closed && role === field}
             available={row.exception !== '수업 없음'} busy={Boolean(pendingFor(row, field))} onAdvance={() => advance(row, field)} />)}
-          <Note row={row} value={record.note} editable={!readOnly && role === 'homeroom'} available={Boolean(board)} save={value => save(row, 'note', value)} historical={historical} />
+          <Note row={row} value={record.note} editable={!readOnly && !row.closed && role === 'homeroom'} available={Boolean(board)} save={value => save(row, 'note', value)} historical={historical} />
         </div>
       })}
     </div>}
@@ -219,14 +221,15 @@ export function Board({ token, selection, role, readOnly, executiveToken, histor
 
 type DaySlot = Pick<LabRow, 'lesson' | 'exception'> & Pick<LabRecord, 'homeroom' | 'subject'>
 type DayStudent = Omit<LabRow, 'lesson' | 'exception'> & { periods: Record<number, DaySlot>; note?: string }
-type DaySnapshot = { students: DayStudent[]; target?: string; periodTargets?: Record<number, string> }
+export type DaySnapshot = { revision?:string; closed?:boolean; students: DayStudent[]; target?: string; periodTargets?: Record<number, string> }
 type DayUpdates = { period: number; students: string[] }[]
 
 function hasDayLesson(slot: DaySlot | undefined): slot is DaySlot {
   return Boolean(slot && slot.exception !== '수업 없음')
 }
 
-export function DayBoard({ token, selection, readOnly, executiveToken, historical = false }: {
+export function DayBoard({ token, selection, readOnly: viewerOnly, executiveToken, historical = false, canDownload = true }: {
+  canDownload?:boolean;
   token: string; selection: string; readOnly: boolean; executiveToken: string; historical?: boolean
 }) {
   const { snapshot, edits, current, updateSnapshot, send, outbox } = useAttendanceDraft<DaySnapshot>()
@@ -234,6 +237,9 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
   const [notice, setNotice] = useState('')
   const [saveError, setSaveError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [filter,setFilter]=useState('전체')
+  const [reviewBusy,setReviewBusy]=useState(false)
+  const readOnly = viewerOnly || !!snapshot?.closed || reviewBusy
   const [bulkFailures, setBulkFailures] = useState<ReadonlySet<string>>(() => new Set())
   const lastSaveAt = useRef(0)
 
@@ -329,7 +335,7 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
   return <section className="lab-board lab-day" aria-label="담임 하루 출결" style={gridStyle}>
     <header className="lab-board-header">
       <div><h2>하루 출결 <span>{snapshot ? `${students.length}명` : ''}</span></h2>
-        <p>{readOnly ? '교장·교감 전체 조회 · 읽기 전용' : '수업 아래에서 담임 출결을 입력하고 교과 기록을 함께 확인합니다.'}</p></div>
+        <p>{viewerOnly ? '교장·교감 전체 조회 · 읽기 전용' : snapshot?.closed ? '마감한 학급입니다.' : '수업 아래에서 담임 출결을 입력하고 교과 기록을 함께 확인합니다.'}</p></div>
       {snapshot && <div className="lab-counts">
         {!readOnly && activePeriods.length > 0 && <>
           <button type="button" className="lab-bulk-present" aria-busy={classSaving} onClick={() => void saveAttendance({ value: '출석' })}>
@@ -348,7 +354,8 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
     {!snapshot && !error && <p className="lab-empty" role="status">학급의 하루 출결을 불러오는 중입니다.</p>}
     {snapshot && !students.length && <p className="lab-empty">표시할 학생이 없습니다.</p>}
     {students.length > 0 && !activePeriods.length && <p className="lab-empty">오늘은 이 학급의 수업이 없습니다.</p>}
-    {students.map(student => {
+    {!viewerOnly && snapshot?.revision && activePeriods.length > 0 && <DailyReview key={snapshot.revision} token={token} selection={selection} day={snapshot} pending={!!edits.length || !!error} downloading={canDownload} filter={filter} select={setFilter} busy={reviewBusy} setBusy={setReviewBusy} refresh={()=>setRetry(x=>x+1)} onChange={closed=>updateSnapshot(s=>s && ({...s,closed}))}/>}
+    {snapshot && visibleStudents(snapshot,filter).map(student => {
       const failed = bulkFailures.has(student.id)
       return <article className="lab-day-student" key={student.id} aria-label={`${student.name} 학생 하루 출결`}>
         <div className="lab-day-identity"><small>{student.number}번</small><strong>{student.name}</strong>
@@ -379,7 +386,8 @@ export function DayBoard({ token, selection, readOnly, executiveToken, historica
   </section>
 }
 
-export function Attendance({ token, canDownload = true }: { token: string; canDownload?: boolean }) {
+export function Attendance({ token, canDownload = true, currentLesson=false }: { token: string; canDownload?: boolean; currentLesson?:boolean }) {
+  const firstLesson=useRef(currentLesson)
   const [identity, setIdentity] = useState({ token: '', owner: '' })
   const owner = identity.token === token ? identity.owner : ''
   const [outbox, setOutbox] = useState<AttendanceOutbox | null>(null)
@@ -412,8 +420,16 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
   }, [owner, token])
   const [requestedRole, setRole] = useState<LabRole | null>(null)
   const [access, setAccess] = useState<LabAccess | null>(null)
-  const [executiveToken, setExecutiveToken] = useState('')
-  const [executiveExpiresAt, setExecutiveExpiresAt] = useState('')
+  const [grant] = useState(() => {
+    if (token==='desktop' || IS_ATTENDANCE_PREVIEW) return
+    try {
+      const base=readStoredSession()
+      if (base.accessToken===token && base.leadership && Date.parse(base.leadership.expiresAt)>Date.now()) return base.leadership
+    } catch { /* 인증 저장소를 사용할 수 없으면 다시 확인합니다. */ }
+  })
+  const [executiveToken, setExecutiveToken] = useState(grant?.accessToken || '')
+  const [executiveExpiresAt, setExecutiveExpiresAt] = useState(grant?.expiresAt || '')
+  const [shortcut,setShortcut]=useState('')
   const [executivePassword, setExecutivePassword] = useState('')
   const [unlocking, setUnlocking] = useState(false)
   const [dates, setDates] = useState<string[]>([])
@@ -429,11 +445,11 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
   const optionsKey = `${date}/${period}`
   const options = loaded?.key === optionsKey ? loaded.options : null
   const role = requestedRole && access?.roles.includes(requestedRole) ? requestedRole : access?.roles[0]
-  const canLoadOptions = Boolean(access?.roles.length)
+  const canLoadOptions = Boolean(access?.roles.length && (role !== 'subject' || period))
   const classes = options?.classes.filter(item => !grade || item.id.startsWith(grade + '-')) ?? []
   const lessons = options?.lessons.filter(lesson => !grade || (lesson.grade ?? '3') === grade) ?? []
   const selectedClass = classes.find(item => item.id === classId) ?? classes[0]
-  const course = lessons.find(lesson => lesson.id === lessonId) ?? lessons[0]
+  const course = lessons.find(lesson => lesson.id === lessonId) ?? (lessons.length===1 ? lessons[0] : undefined)
   const group = role === 'homeroom' ? selectedClass?.id : course?.id
   const today = dates[1] ?? dates[0] ?? ''
   const historical = Boolean(earliestDate && date && date < today)
@@ -449,6 +465,15 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
       const latest = result.dates[1] ?? result.dates[0] ?? ''
       const earliest = result.earliestDate
       setDate(previous => (earliest && previous >= earliest && previous <= latest) || result.dates.includes(previous) ? previous : latest)
+      if (firstLesson.current) {
+        firstLesson.current=false
+        if(result.access.roles.includes('subject') && !result.access.readOnly) {
+          setRole('subject')
+          const p=schoolPeriod(latest)
+          if(p)setPeriod(p)
+          else {setPeriod(0);setGrade('');setLessonId('');setShortcut('지금은 정규 수업 시간이 아닙니다. 날짜와 교시를 직접 선택하세요.')}
+        } else if (!result.access.readOnly) setShortcut('오늘 담당 교과를 찾지 못했습니다. 담당 학급을 확인하세요.')
+      }
       setAccess(result.access)
       setError('')
     }).catch(error => { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : '출결 날짜를 불러오지 못했습니다.') })
@@ -481,6 +506,11 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
       const grant = await attendanceRequest<{ accessToken: string; expiresAt: string }>(token, 'leadership', {
         body: JSON.stringify({ password: executivePassword }), method: 'POST',
       })
+      try {
+        const base=readStoredSession()
+        if (base.accessToken===token && Number(base.expiresAt)>Date.now())
+          localStorage.setItem(SESSION_KEY,JSON.stringify({...base,leadership:{accessToken:grant.accessToken,expiresAt:grant.expiresAt}}))
+      } catch { /* 현재 창에서는 계속 사용할 수 있습니다. */ }
       setExecutiveToken(grant.accessToken)
       setExecutiveExpiresAt(grant.expiresAt)
       setExecutivePassword('')
@@ -490,7 +520,7 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
   }
 
   if (access?.requiresExecutive && token !== 'desktop') return <form className="lab-protected" onSubmit={unlockExecutive}>
-    <h2>교장·교감 전체 조회</h2>
+    <h2>교장·교감 전체 조회</h2><p>보호 메뉴 인증은 이 기기에서 최대 15일간 유지됩니다. 로그아웃하면 다시 인증해야 합니다.</p>
     <label>보호 메뉴 비밀번호 <input type="password" autoComplete="current-password" value={executivePassword} onChange={event => setExecutivePassword(event.target.value)} /></label>
     <button type="submit" disabled={!executivePassword || unlocking}>{unlocking ? '확인 중' : '확인'}</button>
     {error && <p role="alert">{error}</p>}
@@ -521,8 +551,16 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
   if (owner && (!outbox || delivery.loading)) return queueNotice || <p className="lab-empty">기기에 남은 출결을 확인하고 있습니다.</p>
   return <OutboxContext.Provider value={owner ? outbox : null}>
     {queueNotice}
+    {!access?.readOnly && access?.roles.includes('subject') && <div className="lab-review">
+      <button onClick={()=>{
+        const current=schoolPeriod(today)
+        if (!current) {setPeriod(0);setRole('subject');setLessonId('');setShortcut('지금은 정규 수업 시간이 아닙니다. 날짜와 교시를 직접 선택하세요.');return}
+        setGrade('');setLessonId('');setRole('subject');setDate(today);setPeriod(current);setShortcut('')
+      }}>현재 수업 바로 출결</button>
+    </div>}
+    {shortcut && <p className="lab-notice" role="status">{shortcut}</p>}
     <div className="lab-roles" role="group" aria-label="교사 확인창">
-      {access?.roles.includes('homeroom') && <button type="button" aria-pressed={role === 'homeroom'} onClick={() => setRole('homeroom')}><UsersRound size={18} />담임 교사 확인창</button>}
+      {access?.roles.includes('homeroom') && <button type="button" aria-pressed={role === 'homeroom'} onClick={() => {if(!period)setPeriod(1);setShortcut('');setRole('homeroom')}}><UsersRound size={18} />담임 교사 확인창</button>}
       {access?.roles.includes('subject') && <button type="button" aria-pressed={role === 'subject'} onClick={() => setRole('subject')}><GraduationCap size={19} />교과 교사 확인창</button>}
     </div>
     <section className={IS_ATTENDANCE_PREVIEW ? 'lab-filters' : `lab-filters lab-filters-all-grades${daily ? ' lab-filters-day' : ''}`} aria-label="출결 조회 조건">
@@ -544,13 +582,14 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
         {attendanceGrades.map(value => <option key={value} value={value}>{value}학년</option>)}
       </select></label>}
       {!daily && <div className="lab-period"><span>교시</span><div role="group" aria-label="교시">
-        {periods.map(p => <button type="button" key={p} aria-label={`${p}교시`} aria-pressed={p === period} onClick={() => setPeriod(p)}>{p}<small>교시</small></button>)}
+        {periods.map(p => <button type="button" key={p} aria-label={`${p}교시`} aria-pressed={p === period} onClick={() => {setPeriod(p);setShortcut('');setLessonId('')}}>{p}<small>교시</small></button>)}
       </div></div>}
       <label className="lab-group"><span>{role === 'homeroom' ? '학급' : '수업'}</span>
         {role === 'homeroom' ? <select value={selectedClass?.id ?? ''} disabled={classes.length < 2} onChange={event => setClassId(event.target.value)}>
           {classes.length ? classes.map(item => <option value={item.id} key={item.id}>{item.label}</option>) : <option>선택할 학급 없음</option>}
-        </select> : <select value={course?.id ?? ''} disabled={!course} onChange={event => setLessonId(event.target.value)}>
-          {course ? lessons.map(lesson => <option key={lesson.id} value={lesson.id}>{lesson.grade ? lesson.grade + '학년 · ' : ''}{lesson.subject} · {lesson.kind} · {lesson.room}</option>) : <option>선택할 수업 없음</option>}
+        </select> : <select value={course?.id ?? ''} disabled={!lessons.length} onChange={event => setLessonId(event.target.value)}>
+          {lessons.length>1 && <option value="">담당 수업 선택</option>}
+          {lessons.length ? lessons.map(lesson => <option key={lesson.id} value={lesson.id}>{lesson.grade ? lesson.grade + '학년 · ' : ''}{lesson.subject} · {lesson.kind} · {lesson.room}</option>) : <option>선택할 수업 없음</option>}
         </select>}
       </label>
     </section>
@@ -566,9 +605,9 @@ export function Attendance({ token, canDownload = true }: { token: string; canDo
     )}
     {role === 'subject' && course && <div className="lab-selected-course"><Lesson lesson={course} /></div>}
     {error ? <div className="lab-notice" role="alert">{error} <button type="button" onClick={() => { setError(''); setRetry(value => value + 1) }}><RefreshCw size={14} /> 다시 시도</button></div>
-      : options && group && daily ? <DayBoard key={boardKey} token={token} selection={boardQuery} readOnly={Boolean(access?.readOnly)} executiveToken={executiveToken} historical={historical} />
+      : !period ? null : options && group && daily ? <DayBoard canDownload={canDownload} key={boardKey} token={token} selection={boardQuery} readOnly={Boolean(access?.readOnly)} executiveToken={executiveToken} historical={historical} />
       : options && group ? <Board key={boardKey} token={token} selection={boardQuery} role={role} readOnly={Boolean(access?.readOnly)} executiveToken={executiveToken} historical={historical} />
-      : <p className="lab-empty" role="status">{!date ? '조회할 날짜를 선택해 주세요.' : options ? (role === 'homeroom' ? '선택한 학년에 담당 학급이 없습니다.' : '선택한 학년과 교시에 담당 수업이 없습니다.') : '출결에 필요한 시간표를 불러오는 중입니다.'}</p>}
+      : <p className="lab-empty" role="status">{!date ? '조회할 날짜를 선택해 주세요.' : options ? (role === 'homeroom' ? '선택한 학년에 담당 학급이 없습니다.' : lessons.length>1 ? '배정된 수업이 여러 개입니다. 위에서 담당 수업을 선택하세요.' : '선택한 학년과 교시에 담당 수업이 없습니다.') : '출결에 필요한 시간표를 불러오는 중입니다.'}</p>}
   </OutboxContext.Provider>
 }
 
@@ -576,7 +615,8 @@ function App() {
   const query = new URLSearchParams(location.search)
   const desktop = query.get('layout') === 'desktop'
   const canDownload = !desktop || query.get('download') === 'xlsx'
-  const [opened, setOpened] = useState(desktop)
+  const currentLesson = !desktop && query.get('current')==='1'
+  const [opened, setOpened] = useState(desktop || currentLesson)
   const token = useAttendanceToken(desktop)
   return <main className="lab-shell">
     {!desktop && <a className="lab-back" href="./"><ArrowLeft size={16} /> 모바일 일정</a>}
@@ -586,7 +626,7 @@ function App() {
       <p>{opened ? '교시별로 담임과 교과의 출결을 확인합니다.' : IS_ATTENDANCE_PREVIEW ? '개발 중인 기능을 예시 자료로 사용해 볼 수 있습니다.' : '교직원 업무 기능을 확인합니다.'}</p>
       {opened && <span className="lab-demo">{IS_ATTENDANCE_PREVIEW ? '시험용 자료 · 3학년' : '1~3학년 · 수업 출결'}</span>}
     </header>
-    {opened ? token ? <Attendance key={token} token={token} canDownload={canDownload} /> : <p className="lab-empty" role="status">
+    {opened ? token ? <Attendance currentLesson={currentLesson} key={token} token={token} canDownload={canDownload} /> : <p className="lab-empty" role="status">
       {token === null ? '로그인 상태를 확인하는 중입니다.' : '업무도우미 또는 모바일 일정에 로그인한 뒤 다시 열어 주세요.'}
     </p> : <section className="lab-feature" aria-labelledby="lab-feature-title">
       <div className="lab-feature-icon"><ClipboardCheck size={25} /></div>

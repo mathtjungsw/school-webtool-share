@@ -45,7 +45,7 @@ export async function firebaseLogin(input:string,password:string,channel:'pc'|'m
     const auth=await request('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(config.apiKey),
       {email:account.email,password:account.password,returnSecureToken:true})
     if(!auth.idToken || auth.localId!=='staff_'+account.owner) throw Error(denied)
-    const token='fl1.'+hex(crypto.getRandomValues(new Uint8Array(32)))+'.'+encodeURIComponent(name)
+    const token='fl2.'+hex(crypto.getRandomValues(new Uint8Array(32)))+'.'+encodeURIComponent(name)
     const path=root+'/schools/ungcheon/loginTickets/'+await digest(token)
     const result=await request('https://firestore.googleapis.com/v1/'+root+':commit',{writes:[{
       update:{name:path,fields:{owner:{stringValue:account.owner},channel:{stringValue:channel}}},
@@ -53,7 +53,7 @@ export async function firebaseLogin(input:string,password:string,channel:'pc'|'m
     }]},auth.idToken)
     const issued=Date.parse(result.writeResults?.[0]?.transformResults?.[0]?.timestampValue)
     if(!Number.isFinite(issued)) throw Error('missing time')
-    const until = issued+(channel==='pc'?120:72)*3600000
+    const until = issued+360*3600000
     if (started !== loginEpoch) throw Error('cancelled')
     current = createStaffViews(name,token,until,account.owner,auth,config.apiKey,transport)
     return {name,token,expiresAt:new Date(until).toISOString()}

@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3, CloudOff, Download, Eye, EyeOff, Filter, LockKeyhole, LogOut, Moon, RefreshCw, Sun, UserRound, UtensilsCrossed, X, Zap } from 'lucide-react'
 import { addDays, format } from 'date-fns'
 import { ko } from 'date-fns/locale'
@@ -21,7 +21,8 @@ import { SESSION_KEY, readStoredSession, type MobileSession } from './session'
 
 const FILTER_KEY = 'ungcheon.mobile.filters.v1'
 const THEME_KEY = 'ungcheon.mobile.theme.v1'
-const SESSION_MS = 72 * 60 * 60 * 1000
+const Center=lazy(()=>import('./shared/workCenter/Center'))
+const SESSION_MS = 360 * 60 * 60 * 1000
 const RESUME_COALESCE_MS = 1_500
 const AUTO_REFRESH_MS = 15 * 60_000
 type View = 'today' | 'week' | 'next' | 'timetable'
@@ -234,7 +235,7 @@ export function Login({ onLogin, notice = '' }: { onLogin: (name: string, passwo
         {(error || notice) && <p className="form-error" role="alert">{error || notice}</p>}
         <button className="primary-button" disabled={loading || !name.trim() || !password}>{loading ? '로그인 확인 중…' : <>내 일정 확인 <ChevronRight size={18} /></>}</button>
       </form>
-      <p className="session-note"><Clock3 size={14} /> 이 기기에서 72시간 로그인 상태가 유지됩니다.</p>
+      <p className="session-note"><Clock3 size={14} /> 이 기기에서 15일(360시간) 로그인 상태가 유지됩니다.</p>
       <a className="guide-link" href="./ungcheon-mobile-install-guide.pdf" target="_blank" rel="noreferrer"><Download size={15} /> 홈 화면 설치 안내서 PDF</a>
     </section>
   </main>
@@ -277,6 +278,7 @@ export default function App() {
   }, [])
   const initialDate = schoolClock().date
   const [initialAuth] = useState(() => visualMode ? { session: { name: VISUAL_NAME, accessToken: 'visual-test-token', expiresAt: Date.now() + SESSION_MS }, notice: '' } : readSession())
+  const [center,showCenter]=useState<''|'work'|'help'>('')
   const [session, setSession] = useState<MobileSession | null>(initialAuth.session)
   const [savedLessons,setSavedLessons]=useState<{session:MobileSession;copy:DashboardPayload}|null>(null)
   useEffect(()=>{
@@ -353,6 +355,7 @@ export default function App() {
   }, [loading])
 
   const clearSession = useCallback((notice = '', removeStored = true) => {
+    showCenter('')
     const name = sessionRef.current?.name ?? ''
     cancelFortnight.current()
     clearDirectSession()
@@ -693,6 +696,12 @@ export default function App() {
     </header>
     {(import.meta.env.MODE === 'preview' || typeof window !== 'undefined' && ['ungcheon-school-helper-mobile.web.app', 'ungcheon-school-helper-mobile.firebaseapp.com'].includes(window.location.hostname)) &&
       <a className="lab-preview-link" href="./attendance-lab.html">웅천고 도우미 실험실 <ChevronRight size={16} /></a>}
+    <nav className="uc-shortcuts"><a href="./attendance-lab.html?current=1">현재 수업 출결</a><button onClick={()=>showCenter('work')}>업무센터 · 공지</button><button onClick={()=>showCenter('help')}>사용법 · 일과표</button></nav>
+    {center && <Suspense fallback={<span>여는 중…</span>}><Center key={session.accessToken} name={session.name} help={center==='help'} onClose={()=>showCenter('')}
+      request={async <T,>(action:string,body:Record<string,unknown>)=>{
+        try{return await secureReadAction<T>(action,{...body,viewerName:session.name,accessToken:session.accessToken})}
+        catch(e){if(isSessionExpiredError(e))clearSession(SESSION_EXPIRED_MESSAGE);throw e}
+      }}/></Suspense>}
     <details className="pc-only-note"><summary>이용 안내 · 개인 업무·일정은 PC에서</summary><p>개인 업무와 개인 일정은 <strong>PC용 웅천고 업무도우미</strong>에서만 확인할 수 있습니다.</p></details>
     {(offline || message) && <div className="offline-note" aria-live="polite"><CloudOff size={16} /><span>{message === QUOTA_MESSAGE ? message + (data ? ' 이 기기에 저장된 이전 자료를 표시합니다.' : '') : offline && data ? '연결이 불안정해 마지막 정상 조회 자료를 표시합니다.' : message || '오프라인입니다. 이 기간의 저장 자료를 확인해 주세요.'}</span></div>}
     {cacheWarning && <div className="offline-note" role="status"><AlertTriangle size={16} /><span>{cacheWarning}</span></div>}

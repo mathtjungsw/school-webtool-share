@@ -11,6 +11,9 @@ const crypto = require('node:crypto')
 // A later edit to one of these functions/constants must update this digest in a
 // separately reviewed release instead of silently bypassing main comparison.
 const APPROVED_RELEASE_FUNCTIONS = new Map([
+  ['workTasks_', '68f5607401658871382f86adc3efd0b729f9d9083c26baf02cd2b19ee47cb71b'],
+  ['workNoticeKey_', 'd663e7d124d15d6789b7f1a664ff620765b84e95dcb15bd60c69f55d3035f41f'],
+  ['workCenter_', 'd785050f13e79319742f1d83414f6430b004c6eecc281d4d97da26cabe0a509e'],
   ['getSyncManifest_', 'ad3c4cf9d48e2ff3534f898def4cf1bfc64490abe06af34b652a4b647fc73b5d'],
   ['ensureSheets_', 'a641bb55fce9687b1dd47bd8820d3ca2551eff96d0c374bdc57bd25812a53de0'],
   ['ensureStaffChecklistSheets_', '9754956e3fd8fb24ad7620e73fd5e23e574f96821e3916334a3c3bd6cfae09f5'],
@@ -150,17 +153,18 @@ function assertSessionPreservation(info) {
   }
   const sandbox = { PropertiesService: { getScriptProperties: () => api }, Utilities: { getUuid: () => 'guard-session' }, sha256_: sha256, mobileSharedPasswordHash_: () => properties.get(passwordKey) }
   const versionHelper = info.functions.has('mobileSessionAuthVersion_') ? requireFunction(info, 'mobileSessionAuthVersion_') : ''
-  const code = `const MOBILE_SESSION_PROPERTY_PREFIX=${JSON.stringify(prefix)}; const MOBILE_SESSION_HOURS=72;\n${versionHelper}\n${requireFunction(info, 'mobileCreateSession_')}\nmobileCreateSession_('guard-viewer');`
+  const code = `const MOBILE_SESSION_PROPERTY_PREFIX=${JSON.stringify(prefix)}; const MOBILE_SESSION_HOURS=360;\n${versionHelper}\n${requireFunction(info, 'mobileCreateSession_')}\nmobileCreateSession_('guard-viewer');`
   let result
-  try { result = vm.runInNewContext(code, sandbox, { timeout: 1000 }) } catch { blocked('72-hour session lifecycle check failed') }
+  try { result = vm.runInNewContext(code, sandbox, { timeout: 1000 }) } catch { blocked('360-hour session lifecycle check failed') }
   if (properties.get(passwordKey) !== 'guard-hash' || properties.get(prefix + 'active') !== activeValue || properties.get('unrelated') !== 'keep') blocked('session creation removed existing credentials or active sessions')
   const hours = (Date.parse(result?.expiresAt) - now) / 3600000
-  if (!result?.verified || !result?.accessToken || hours < 71.99 || hours > 72.01) blocked('session lifetime must remain 72 hours')
+  if (!result?.verified || !result?.accessToken || hours < 359.99 || hours > 360.01) blocked('session lifetime must remain 360 hours')
 }
 function validateContract(info) {
   for (const name of info.duplicateFunctions) if (isIntegrationFunction(name)) blocked(`duplicate mobile/widget entry point: ${name}`)
   if (!Number.isInteger(info.serviceVersion) || info.serviceVersion < 51) blocked('MOBILE_SERVICE_VERSION must include on-demand attendance rosters (51 or newer)')
-  if (info.constants.get('MOBILE_SESSION_HOURS') !== 72) blocked('MOBILE_SESSION_HOURS must remain 72')
+  if (info.constants.get('MOBILE_SESSION_HOURS') !== 360) blocked('MOBILE_SESSION_HOURS must remain 360')
+  if (info.constants.get('EXECUTIVE_SESSION_HOURS') !== 360) blocked('EXECUTIVE_SESSION_HOURS must remain 360')
   if (info.constants.get('MOBILE_SHARED_PASSWORD_HASH_PROPERTY') !== 'UNG_MOBILE_SHARED_PASSWORD_HASH' || info.constants.get('MOBILE_SESSION_PROPERTY_PREFIX') !== 'UNG_MOBILE_SESSION_') blocked('existing mobile credential property names must be preserved')
   for (const name of ['verifyMobileViewer', 'getMobileScheduleBundle', 'getMobileAttendanceRoster', 'getWidgetAttendanceSummaries']) if (!info.actions.has(name)) blocked(`mobile/widget action missing: ${name}`)
   for (const name of ['verifyExecutive', 'getExecutiveScheduleBundle', 'changeExecutivePassword', 'resetExecutivePassword']) if (!info.actions.has(name)) blocked(`executive action missing: ${name}`)
@@ -236,7 +240,8 @@ function compareBaseline(local, baselineSource, label, deployed, main = null) {
   if (Number.isInteger(baseline.serviceVersion)) {
     if (local.serviceVersion < baseline.serviceVersion) blocked(`${label}: mobile service version downgrade`)
     if (deployed && local.serviceVersion === baseline.serviceVersion && local.source.replace(/\r\n/g, '\n').trimEnd() !== baseline.source.replace(/\r\n/g, '\n').trimEnd()) blocked(`${label}: changed deployed code requires a newer MOBILE_SERVICE_VERSION`)
-    for (const key of ['MOBILE_SESSION_HOURS', 'MOBILE_SHARED_PASSWORD_HASH_PROPERTY', 'MOBILE_SESSION_PROPERTY_PREFIX']) if (local.constants.get(key) !== baseline.constants.get(key)) blocked(`${label}: protected login constant changed: ${key}`)
+    for (const key of ['MOBILE_SESSION_HOURS', 'MOBILE_SHARED_PASSWORD_HASH_PROPERTY', 'MOBILE_SESSION_PROPERTY_PREFIX']) if (local.constants.get(key) !== baseline.constants.get(key) &&
+      !(key === 'MOBILE_SESSION_HOURS' && baseline.serviceVersion <= 100 && baseline.constants.get(key) === 72 && local.serviceVersion >= 101 && local.constants.get(key) === 360)) blocked(`${label}: protected login constant changed: ${key}`)
   }
 }
 function validate(input) {

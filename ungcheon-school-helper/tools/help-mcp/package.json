@@ -1,0 +1,15 @@
+{
+  "name": "ungcheon-public-help",
+  "version": "1.1.62-preview.4",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node stdio.cjs",
+    "test": "node --test test.cjs",
+    "config": "node config.cjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "zod": "3.25.76"
+  }
+}

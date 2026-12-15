@@ -8,7 +8,8 @@ const { validate, inspectSource } = require('./apps-script-deploy-guard.cjs')
 // Generated test data only. Never put a real mobile password/token here.
 const fixture = `
 const MOBILE_SERVICE_VERSION = 51;
-const MOBILE_SESSION_HOURS = 72;
+const MOBILE_SESSION_HOURS = 360;
+const EXECUTIVE_SESSION_HOURS = 360;
 const MOBILE_SESSION_PROPERTY_PREFIX = 'UNG_MOBILE_SESSION_';
 const MOBILE_SHARED_PASSWORD_HASH_PROPERTY = 'UNG_MOBILE_SHARED_PASSWORD_HASH';
 const EXECUTIVE_SESSION_PROPERTY_PREFIX = 'UNG_EXECUTIVE_SESSION_';
@@ -104,7 +105,8 @@ fails('missing action', text => text.replace("action === 'verifyMobileViewer'", 
 fails('missing widget attendance action', text => text.replace("action === 'getWidgetAttendanceSummaries'", "action === 'oldWidgetAttendance'"), /mobile\/widget action/)
 fails('missing attendance roster action', text => text.replace("action === 'getMobileAttendanceRoster'", "action === 'oldMobileAttendanceRoster'"), /mobile\/widget action/)
 fails('old service version', text => text.replace('VERSION = 51', 'VERSION = 50'), /on-demand attendance rosters/)
-fails('wrong session duration', text => text.replace('HOURS = 72', 'HOURS = 24'), /must remain 72/)
+fails('wrong session duration', text => text.replace('HOURS = 360', 'HOURS = 24'), /must remain 360/)
+fails('wrong executive duration', text => text.replace('EXECUTIVE_SESSION_HOURS = 360', 'EXECUTIVE_SESSION_HOURS = 8'), /EXECUTIVE_SESSION_HOURS must remain 360/)
 fails('credential property rename', text => text.replace('UNG_MOBILE_SHARED_PASSWORD_HASH', 'RENAMED'), /property names/)
 fails('contract downgrade', text => text.replace('contractVersion: 3', 'contractVersion: 2'), /contractVersion 3/)
 fails('missing source loader', text => text.replace("sourceStatus, 'weekly'", "sourceStatus, 'wrong'"), /sourceStatus loader/)

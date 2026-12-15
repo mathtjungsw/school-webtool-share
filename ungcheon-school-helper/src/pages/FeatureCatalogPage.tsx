@@ -26,12 +26,16 @@ interface Props {
   onHide: (id: string) => void
 }
 
+import { menuGroupId } from '../services/navigationPreferences'
+
 export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, onNavigate, onToggleShortcut, onHide }: Props) {
   const [query, setQuery] = useState('')
   const [selectedGroup, setSelectedGroup] = useState('')
   const [openGroups, setOpenGroups] = useState<string[]>([])
   const isOverview = mode === 'overview'
-  const visibleItems = isOverview ? [...items, NAVIGATION_BY_ID.get('dashboard')!, NAVIGATION_BY_ID.get('settings')!] : items
+  // Merge the catalogue only. Existing pins and deep links keep their exact tab.
+  const visibleItems = (isOverview ? [...items, NAVIGATION_BY_ID.get('dashboard')!, NAVIGATION_BY_ID.get('settings')!] : items)
+    .filter(item=>menuGroupId(item.id)===item.id || !items.some(parent=>parent.id===menuGroupId(item.id)))
   const needles = query.toLocaleLowerCase('ko-KR').trim().split(/\s+/).map(normalizeAssistantText).filter(Boolean)
   const groups = [
     ...MENU_GROUPS.map(group => ({ id: group.id, label: group.label, entries: visibleItems.filter(item => group.items.includes(item.id)) })),
@@ -39,7 +43,9 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
   ].filter(group => group.entries.length)
   const results = groups.filter(group => !isOverview || !selectedGroup || group.id === selectedGroup).map(group => ({
     ...group, entries: group.entries.filter(item => {
-      const content = normalizeAssistantText([item.label, item.description, group.label, ...(item.searchAliases ?? [])].join(' '))
+      const aliases = Array.from(NAVIGATION_BY_ID.values()).filter(other=>menuGroupId(other.id)===item.id)
+      const content = normalizeAssistantText([item.label, item.description, group.label, ...(item.searchAliases ?? []),
+        ...aliases.flatMap(alias=>[alias.label,...(alias.searchAliases??[])])].join(' '))
       return needles.every(needle => content.includes(needle))
     }),
   })).filter(group => group.entries.length)

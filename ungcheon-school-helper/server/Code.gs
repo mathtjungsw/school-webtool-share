@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 100;
+const MOBILE_SERVICE_VERSION = 101;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -59,10 +59,10 @@ const MOBILE_ATTENDANCE_SHEET_ID = '1z09l2HzckFRboFgEMiQrNmApunVhVxi351y01OMAWPA
 const MOBILE_ATTENDANCE_SHEET_NAME = '3학년';
 const MOBILE_SHARED_PASSWORD_HASH_PROPERTY = 'UNG_MOBILE_SHARED_PASSWORD_HASH';
 const MOBILE_SESSION_PROPERTY_PREFIX = 'UNG_MOBILE_SESSION_';
-const MOBILE_SESSION_HOURS = 72;
+const MOBILE_SESSION_HOURS = 360;
 const EXECUTIVE_PASSWORD_PROPERTY_PREFIX = 'UNG_EXECUTIVE_PASSWORD_SHA256_';
 const EXECUTIVE_SESSION_PROPERTY_PREFIX = 'UNG_EXECUTIVE_SESSION_';
-const EXECUTIVE_SESSION_HOURS = 8;
+const EXECUTIVE_SESSION_HOURS = 360;
 // 초기 비밀번호는 평문으로 보관하지 않습니다.
 const EXECUTIVE_INITIAL_PASSWORD_HASH = 'mvFbM25qlhmShTffMLLmojdlafz51+dz7M7eZWBlKaA=';
 const INITIAL_TIMETABLE_OVERRIDES_1_1_31 = [];
@@ -361,6 +361,8 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v101',title:'출결 마감 및 업무센터',body:'로그인과 교장·교감 보호 메뉴 인증을 15일간 유지합니다. 담임 출결 마감과 개인별 공지 확인을 지원합니다.',date:'2026-12-15'},
+  {key:'v1.1.62',title:'PC v1.1.62 · 학번·이름 검색기와 업무센터',body:'학생·학사와 위젯 빠른 도구에서 여러 학생의 학번과 이름을 검색하고 복사할 수 있습니다. PC에서는 엑셀 저장도 지원합니다. PC·모바일에 업무센터와 사용법 검색, 담임 출결 마감을 추가했습니다. 새 로그인과 교장·교감 보호 메뉴 인증은 15일간 유지됩니다.',date:'2026-12-15'},
   {key:'server-v100',title:'주간 대강·공동 공강 및 자료 검증',body:'선택한 주의 시간표로 대강과 공동 공강을 확인하고 대강 요청과 승인 전에 수업 배정을 다시 확인합니다.',date:'2026-12-15'},
   {key:'v1.1.61',title:'PC v1.1.61 · 시간표와 업무 시작 속도 개선',body:'PC 위젯과 모바일에서 저장된 수업을 먼저 표시하고 변경 사항을 확인합니다. PC 로그인 복원과 첫 업무 시작을 개선했습니다. 출결은 날짜별 명렬과 미전송 기록 복원을 지원하고, 대강·공동 공강은 선택한 주의 실제 시간표로 확인합니다.',date:'2026-12-15'},
   {key:'server-v99',title:'출결 이력과 미전송 기록 보호',body:'출결에 날짜별 명렬을 적용하고, 저장을 재시도할 때 같은 변경이 중복 반영되지 않도록 개선했습니다.',date:'2026-12-15'},
@@ -1026,6 +1028,10 @@ function doPost(e) {
       return migrationPrimaryDispatch_(body, function() { return doPost(e); });
     }
 
+    if (['getWorkCenter','getNoticeReads','setNoticeRead'].includes(action)) {
+      const viewer = body.staffToken ? staffRequire_(body).name : mobileAssertAccess_(body);
+      return json_({ok:true,data:workCenter_(viewer,body)});
+    }
     if (attendanceAction) {
       return json_({ ok: true, data: attendanceAction_(body) });
     }
@@ -1055,7 +1061,7 @@ function doPost(e) {
     if (action === 'logoutMobileViewer') {
       const viewer = mobileAssertAccess_(body);
       const key = MOBILE_SESSION_PROPERTY_PREFIX + sha256_(String(body.accessToken)).replace(/[^A-Za-z0-9]/g, '').slice(0,40);
-      if (String(body.accessToken).startsWith('fl1.')) {
+      if (/^fl[12]\./.test(String(body.accessToken))) {
         const active=JSON.parse(PropertiesService.getScriptProperties().getProperty(key));
         closeLoginReceipt_(key,active.expiresAt);
       } else PropertiesService.getScriptProperties().setProperty(key, JSON.stringify({viewerName:viewer,expiresAt:0}));
@@ -1072,7 +1078,7 @@ function doPost(e) {
     }
     if (action === 'getMobileAttendanceRoster') return json_({ ok: true, data: getMobileAttendanceRoster_(body) });
     if (action === 'getWidgetAttendanceSummaries') return json_({ ok: true, data: getWidgetAttendanceSummaries_(body) });
-    if (action === 'verifyExecutive') return json_({ ok: true, data: executiveVerify_(body) });
+    if (action === 'verifyExecutive') return json_({ ok: true, data: executiveVerify_({ viewerName: staffSession.name, password: body.password, staffToken:body.staffToken }) });
     if (action === 'getExecutiveScheduleBundle') return json_({ ok: true, data: executiveScheduleBundle_(body) });
     if (action === 'changeExecutivePassword') return json_({ ok: true, data: executiveChangePassword_(body) });
     if (action === 'resetExecutivePassword') {
@@ -1171,6 +1177,11 @@ function doPost(e) {
       return json_({ ok: true, data: updateStaffChecklist_(body) });
     }
     if (action === 'submitStaffChecklist') {
+      if (staffSession.name !== body.teacherName) throw Error('본인 업무만 저장할 수 있습니다.');
+      if (body.expectedRevision !== undefined) {
+        const task = workTasks_(staffSession.name).find(item => item.id === body.checklistId);
+        if (!task || task.revision !== body.expectedRevision || task.closed) throw Error('업무가 변경되었거나 마감되었습니다. 새로고침 후 다시 확인하세요.');
+      }
       return json_({ ok: true, data: submitStaffChecklist_(body) });
     }
     if (action === 'deleteStaffChecklist') {
@@ -1283,7 +1294,8 @@ function executiveVerify_(body) {
   const expiresAt = Date.now() + EXECUTIVE_SESSION_HOURS * 60 * 60 * 1000;
   const tokenKey = EXECUTIVE_SESSION_PROPERTY_PREFIX + sha256_(accessToken).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
   PropertiesService.getScriptProperties().setProperty(tokenKey, JSON.stringify({
-    viewerName: identity.name, role: identity.role, expiresAt: expiresAt
+    viewerName: identity.name, role: identity.role, expiresAt: expiresAt,
+    parent: sha256_(String(body.staffToken || body.mobileParent || ''))
   }));
   executiveAudit_(identity, 'login');
   return { verified: true, role: identity.role, roleLabel: identity.label, accessToken: accessToken, expiresAt: new Date(expiresAt).toISOString() };
@@ -1296,7 +1308,8 @@ function executiveAssertAccess_(body) {
   const tokenKey = EXECUTIVE_SESSION_PROPERTY_PREFIX + sha256_(token).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
   let session = {};
   try { session = JSON.parse(PropertiesService.getScriptProperties().getProperty(tokenKey) || '{}'); } catch (ignore) {}
-  if (session.viewerName !== identity.name || session.role !== identity.role || Number(session.expiresAt) <= Date.now()) throw executiveSessionExpired_();
+  if (session.parent && session.parent !== sha256_(String(body.staffToken || body.mobileParent || ''))) throw executiveSessionExpired_();
+  if (session.viewerName !== identity.name || session.role !== identity.role || !(Number(session.expiresAt) > Date.now())) throw executiveSessionExpired_();
   return identity;
 }
 
@@ -1951,6 +1964,53 @@ function addLink_(body) {
   sourceBook_().getSheetByName(LINKS_SHEET)
     .appendRow([id, department, title, url, description, registeredBy, createdAt]);
   return { id: id };
+}
+
+// Same non-security content key as noticeKey in the PC/mobile UI. An edit
+// shows up as unread without retaining notice text in the read ledger.
+function workNoticeKey_(notice) {
+  const value = JSON.stringify([notice.title.trim(), notice.body.trim(), notice.date || '', notice.level || 'info', notice.expiresAt || '']);
+  let hash = 2166136261;
+  for (let i=0;i<value.length;i++) hash = Math.imul(hash ^ value.charCodeAt(i),16777619);
+  return notice.id + '-' + (hash >>> 0).toString(16);
+}
+
+function workTasks_(viewer) {
+  return listStaffChecklists_({viewerName:viewer}).filter(item=>item.targetNames.includes(viewer)).map(function(item) {
+    const mine = item.responses.find(response=>response.teacherName===viewer);
+    const task = {id:item.id,title:item.title,description:item.description,deadline:item.deadline,endTime:item.endTime,
+      closed:item.closed,items:item.items.map(part=>({id:String(part.id),label:String(part.label)})),
+      checked:mine ? mine.checkedItemIds : [],memo:mine ? mine.memo : '',updatedAt:mine ? mine.updatedAt : ''};
+    return Object.assign({revision:migrationHash_(task)},task);
+  });
+}
+
+function workCenter_(viewer,body) {
+  const config = migrationPrimaryConfig_();
+  if (!viewer || !config || config.phase!=='FIRESTORE' || !migrationBackendContext_ || migrationBackendContext_.quotaBackup)
+    throw Error('업무센터에 연결할 수 없습니다. 잠시 후 다시 시도하세요.');
+  const repo=migrationPrimaryRepository_(config), path='noticeReads/'+migrationHash_(['staff',viewer]);
+  const update=body.action==='setNoticeRead';
+  if (update && (typeof body.read!=='boolean' || !listNotices_().some(item=>workNoticeKey_(item)===body.key)))
+    throw Error('공지가 변경되었습니다. 새로고침 후 확인하세요.');
+  for (let attempt=0;attempt<3;attempt++) {
+    const doc=repo.get(path);
+    const reads=Object.assign({},doc && doc.data.reads);
+    if (!update) {
+      if (body.action==='getNoticeReads') return {reads:reads};
+      return {reads:reads,notices:listNotices_(),tasks:workTasks_(viewer)};
+    }
+    if (!!reads[body.key]===body.read) return {reads:reads};
+    if (body.read) reads[body.key]=new Date().toISOString();
+    else delete reads[body.key];
+    const keys=Object.keys(reads);
+    if (keys.length>1000) keys.sort((a,b)=>reads[b].localeCompare(reads[a])).slice(1000).forEach(key=>delete reads[key]);
+    try {
+      repo.commit([{path:path,data:{reads:reads},createOnly:!doc,updateTime:doc && doc.updateTime}]);
+      return {reads:reads};
+    } catch (err) { if (err.code!=='MIGRATION_FIRESTORE_CONFLICT') throw err; }
+  }
+  throw Error('읽음 기록이 변경되었습니다. 다시 확인하세요.');
 }
 
 function listNotices_() {

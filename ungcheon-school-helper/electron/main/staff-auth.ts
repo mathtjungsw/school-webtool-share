@@ -4,7 +4,7 @@ import { join } from 'path'
 import { fetchStaffJson } from './staff-transport'
 export function createStaffAuth(endpoint: () => string, trusted: (event: Electron.IpcMainInvokeEvent) => boolean,
   signIn?: (name:string,password:string)=>Promise<{name:string;token:string;expiresAt:string}>) {
-  let state: { name: string; expiresAt: string; token: string } | null = null
+  let state: { name: string; expiresAt: string; token: string; executive?: {role:string; accessToken:string; expiresAt:string} } | null = null
   let retryRequired = false
   let restoring: Promise<ReturnType<typeof snapshot>> | undefined
   let generation = 0
@@ -29,6 +29,14 @@ export function createStaffAuth(endpoint: () => string, trusted: (event: Electro
   ipcMain.handle('staff:auth', async (event, action: string, args: any = {}) => {
     if (!trusted(event)) throw new Error('허용되지 않은 화면입니다.')
     if (action === 'snapshot') return snapshot()
+    if (action === 'executive') {
+      if (!state || !snapshot().authenticated || state.name !== args.name || args.session !== state.expiresAt) return null
+      if (args.clear || args.grant) {
+        state.executive = args.clear ? undefined : { role: args.grant.role, accessToken: args.grant.accessToken, expiresAt: args.grant.expiresAt }
+        if (safeStorage.isEncryptionAvailable()) writeFileSync(path, safeStorage.encryptString(JSON.stringify(state)))
+      }
+      return state.executive && Date.parse(state.executive.expiresAt) > Date.now() ? state.executive : null
+    }
     if (action === 'login') {
       const current = ++generation
       const name=String(args.name || '').trim(), password=String(args.password || '')
@@ -53,7 +61,7 @@ export function createStaffAuth(endpoint: () => string, trusted: (event: Electro
         } catch { clear(); return snapshot() }
         try {
           // Only a locally encrypted, unexpired Firebase login can be restored without GAS.
-          const result = signIn && candidate.token.startsWith('fl1.') ? candidate :
+          const result = signIn && /^fl[12]\./.test(candidate.token) ? candidate :
             await call({ action: 'staffSession', staffToken: candidate.token })
           if (generation !== current) return snapshot()
           const end = Math.min(Date.parse(result.expiresAt), Date.parse(candidate.expiresAt))

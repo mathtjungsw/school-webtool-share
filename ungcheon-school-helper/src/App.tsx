@@ -23,7 +23,7 @@ export default function App() {
   const bootstrapAuth = useAuthStore(state => state.bootstrap)
 
   useEffect(() => {
-    if (authenticated && viewer) return watchSchoolNotices()
+    if (authenticated && viewer) return watchSchoolNotices(viewer)
   },[authenticated,viewer])
 
   useEffect(() => {

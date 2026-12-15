@@ -62,7 +62,7 @@ const repo = {
 let sequence = 0
 let currentDate = today
 const context = vm.createContext({
-  Utilities: { formatDate: () => currentDate },
+  Utilities: { getUuid: () => String(++sequence), formatDate: () => currentDate },
   migrationHash_: value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex'),
   migrationPrimaryConfig_: () => ({ phase: 'FIRESTORE' }), migrationBackendContext_: { revision: 1 },
   migrationPrimaryRepository_: () => repo,
@@ -294,6 +294,65 @@ assert.equal(post(dayWrite).ok,true)
 assert.equal(commitCount,saved+1)
 assert.equal(context.attendanceRosterRows_('2027-01-04',roster).rows[0].id,context.attendanceRosterRows_(today,roster).rows[0].id)
 const frozen=context.attendanceMembers_(roster,[],null,today)
+// Isolate a one-period class, with two students from different classes in one lesson.
+const originalScope=context.attendanceScope_
+context.attendanceScope_=(date,p)=>{
+  const scope=originalScope(date,p)
+  if(p!==2)scope.rows.forEach(r=>{delete r.lesson;r.exception='수업 없음'})
+  return scope
+}
+const boardNow=()=>post({...daily,action:'attendanceBoard'}).data
+const closing=(revision,value='close')=>post({...daily,action:'attendanceRecord',field:'closing',revision,value})
+const fill=boardNow()
+assert.equal(closing(fill.revision).ok,false)
+const other={...mobile('다른교과'),role:'subject'}
+const otherId=options(other).lessons.find(l=>l.grade==='3').id
+assert.equal(whole(course,'subject').ok,true)
+assert.equal(whole({...other,group:otherId},'subject').ok,true)
+assert.equal(closing(fill.revision).ok,false)
+const ready=boardNow()
+assert.equal(closing(ready.revision).ok,true)
+assert.equal(boardNow().closed,true)
+assert.equal(postRecord(home,'note','차단').ok,false)
+assert.equal(postRecord(course,'subject','결석').ok,false)
+assert.equal(whole(daily,'homeroom').ok,false)
+assert.equal(post({...course,action:'attendanceBoard'}).data.rows.find(r=>r.id===row.id).closed,true)
+assert.equal(closing(ready.revision,'reopen').ok,false)
+assert.equal(closing(boardNow().revision,'reopen').ok,true)
+assert.equal(postRecord(course,'subject','결석').ok,true)
+assert.equal(closing(boardNow().revision).ok,false)
+context.attendanceScope_=originalScope
+console.log('PASS stale close, missing and mismatched marks, closed-day writes, reopen and teacher view')
+
+const notice={id:42,title:'가상 공지',body:'합성 안내'}
+context.listNotices_=()=>[notice]
+context.listStaffChecklists_=()=>[{id:'a',targetNames:['시험담임'],title:'배부',items:[{id:'i',label:'확인'}],
+  responses:[{teacherName:'타인',memo:'숨김'},{teacherName:'시험담임',checkedItemIds:['i'],memo:'내 응답'}]}]
+const key=context.workNoticeKey_(notice)
+const reads=who=>post({...who,action:'getWorkCenter'}).data
+assert.equal(post({action:'getWorkCenter'}).ok,false)
+assert.equal(post({...home,action:'setNoticeRead',key,read:true}).ok,true)
+const mine=reads(mobile('시험담임'))
+assert.ok(mine.reads[key])
+assert.equal(mine.tasks[0].memo,'내 응답')
+assert.ok(!JSON.stringify(mine).includes('숨김'))
+let submitted=0
+context.ensureStaffChecklistSheets_=()=>{}
+context.submitStaffChecklist_=()=>({count:++submitted})
+const workSave={...home,action:'submitStaffChecklist',teacherName:'시험담임',checklistId:'a',expectedRevision:mine.tasks[0].revision}
+assert.equal(post({...workSave,teacherName:'타인'}).ok,false)
+assert.equal(post({...workSave,expectedRevision:'stale'}).ok,false)
+assert.equal(submitted,0)
+assert.equal(post(workSave).ok,true)
+assert.equal(submitted,1)
+assert.equal(reads(course).tasks.length,0)
+assert.ok(!reads(course).reads[key])
+assert.equal(post({...mobile('시험담임'),action:'setNoticeRead',key,read:false}).ok,true)
+assert.ok(!reads(home).reads[key])
+notice.title='수정 공지'
+assert.notEqual(key,context.workNoticeKey_(notice))
+assert.equal(post({...home,action:'setNoticeRead',key,read:true}).ok,false)
+console.log('PASS account-specific notice changes, checklist targets and response privacy')
 const packed=JSON.stringify(frozen)
 documents.set('attendanceRosters/test',{data:{payload:packed,digest:context.migrationHash_(packed)}})
 context.migrationBackendContext_.attendanceHistory={rosters:[{from:today,ref:'test'}]}

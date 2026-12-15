@@ -53,7 +53,7 @@ if (!settingsSource.includes(`const MOBILE_SCHEDULE_URL = '${mobileUrl}'`) || !s
   throw new Error('환경설정의 모바일 일정 연결이 공식 고정 주소를 사용하지 않습니다.')
 }
 const mobileEntry = assistantSource.match(/id: 'mobile-schedule-pwa'[\s\S]*?\n  },/)?.[0] ?? ''
-for (const required of ["page: 'settings'", mobileUrl, '공통 비밀번호', '72시간', '읽기 전용', '홈 화면에 추가', '개인 일정·개인 업무']) {
+for (const required of ["page: 'settings'", mobileUrl, '공통 비밀번호', '15일(360시간)', '읽기 전용', '홈 화면에 추가', '개인 일정·개인 업무']) {
   if (!mobileEntry.includes(required)) throw new Error(`모바일 일정 검색 안내가 누락되었습니다: ${required}`)
 }
 console.log('PASS 모바일 일정 공식 주소·환경설정 검색 경로·로그인 및 설치 안내')

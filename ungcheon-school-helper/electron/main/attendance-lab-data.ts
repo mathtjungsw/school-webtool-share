@@ -14,6 +14,7 @@ export type LabLesson = {
   from?: string
 }
 export type LabRow = LabStudent & {
+  closed?: boolean
   lesson?: LabLesson
   exception?: '자습' | '장소 이동' | '명단 확인 필요' | '수업 없음'
 }

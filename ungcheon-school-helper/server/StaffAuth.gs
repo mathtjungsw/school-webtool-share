@@ -12,6 +12,12 @@ function staffAssertViewer_(viewerName) {
 function staffAuthVersion_() { return sha256_(mobileSharedPasswordHash_() + ':' + (PropertiesService.getScriptProperties().getProperty('UNG_STAFF_AUTH_VERSION') || '1')); }
 function staffSessionKey_(token) { return 'UNG_STAFF_SESSION_' + sha256_(String(token || '')).replace(/[^A-Za-z0-9]/g, '').slice(0, 40); }
 function staffRequire_(body) {
+  // Only this existing, tracked mutation is shared with the mobile client.
+  if (body.action === 'submitStaffChecklist' && !body.staffToken && body.accessToken) {
+    var viewer = mobileAssertAccess_(body);
+    if (viewer !== body.teacherName) throw Error('본인 업무만 저장할 수 있습니다.');
+    return {name:viewer};
+  }
   var properties = PropertiesService.getScriptProperties();
   var saved = properties.getProperty(staffSessionKey_(body.staffToken));
   if (!saved && typeof loginReceipt_ === 'function') saved=loginReceipt_(body.staffToken,'pc',staffSessionKey_(body.staffToken),body.viewerName);
@@ -41,14 +47,14 @@ function staffAuthAction_(body) {
       catch (_) { properties.deleteProperty(key); }
     });
     var token = Utilities.getUuid() + Utilities.getUuid();
-    var session = { name: name, expiresAt: Date.now() + 120 * 3600000, version: staffAuthVersion_() };
+    var session = { name: name, expiresAt: Date.now() + 360 * 3600000, version: staffAuthVersion_() };
     properties.setProperty(staffSessionKey_(token), JSON.stringify(session));
     return { name: name, expiresAt: new Date(session.expiresAt).toISOString(), token: token };
   }
   var session = staffRequire_(body);
   if (action === 'staffSession') return { name: session.name, expiresAt: new Date(session.expiresAt).toISOString() };
   if (action === 'staffLogout') {
-    if (String(body.staffToken).startsWith('fl1.')) closeLoginReceipt_(staffSessionKey_(body.staffToken),session.expiresAt);
+    if (/^fl[12]\./.test(String(body.staffToken))) closeLoginReceipt_(staffSessionKey_(body.staffToken),session.expiresAt);
     else properties.deleteProperty(staffSessionKey_(body.staffToken));
     return true;
   }

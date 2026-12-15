@@ -15,8 +15,15 @@ const post=b=>context.doPost({postData:{contents:JSON.stringify(b)}})
 for(const action of ['getStaffRoster','getStudentRoster','getStudentTimetable','getSyncManifest','listNotices','verifyAdmin','getWidgetAttendanceSummaries','caseLibrary','caseDocument'])assert.equal(post({action}).ok,false,action)
 assert.equal(post({action:'staffLogin',name:'테스트교사',password:'wrong'}).ok,false)
 assert.equal(post({action:'staffLogin',name:'미등록',password}).ok,false)
-const login=post({action:'staffLogin',name:'테스트교사',password});assert.equal(login.ok,true);assert.ok(Math.abs(Date.parse(login.data.expiresAt)-Date.now()-120*3600000)<10000);const token=login.data.token
+const login=post({action:'staffLogin',name:'테스트교사',password});assert.equal(login.ok,true);assert.ok(Math.abs(Date.parse(login.data.expiresAt)-Date.now()-360*3600000)<10000);const token=login.data.token
 const pdf=Buffer.from('%PDF-synthetic-private-document'),revision=crypto.createHash('sha256').update(pdf).digest('hex');let corrupt=false
+const viewerCheck=context.mobileAssertAccess_
+context.mobileAssertAccess_=()=> '가상모바일'
+const mobileSave={action:'submitStaffChecklist',accessToken:'fixture',teacherName:'가상모바일'}
+assert.equal(context.staffRequire_(mobileSave).name,mobileSave.teacherName)
+assert.throws(()=>context.staffRequire_({...mobileSave,teacherName:'타인'}))
+assert.throws(()=>context.staffRequire_({...mobileSave,action:'addStaffChecklist'}))
+context.mobileAssertAccess_=viewerCheck
 props.set('UNG_CASE_STORAGE_SPREADSHEET','synthetic-index')
 context.Utilities.DigestAlgorithm={SHA_256:'sha256'}
 context.Utilities.base64Decode=value=>[...Buffer.from(value,'base64')]
@@ -40,7 +47,7 @@ const second=post({action:'staffLogin',name:'테스트교사',password});assert.
 props.set('UNG_MOBILE_SHARED_PASSWORD_HASH',digest('rotated-synthetic-secret'))
 assert.equal(post({action:'staffSession',staffToken:second.data.token}).ok,false)
 assert.equal(props.get('UNG_MOBILE_SHARED_PASSWORD_HASH'),digest('rotated-synthetic-secret'))
-console.log('PASS 120-hour expiry contract, protected central documents, private pointer omission, byte-integrity rejection and password-change session invalidation')
+console.log('PASS 360-hour expiry contract, protected central documents, private pointer omission, byte-integrity rejection and password-change session invalidation')
 console.log('PASS real Apps Script dispatcher: protected action rejection, credential checks, issued sessions, subject binding, hashed tokens and revocation')
 // Use a synthetic identity; never copy operational login names into fixtures.
 const extraName='추가로그인시험',extraHash=digest(extraName)
@@ -53,7 +60,7 @@ let rosterReads=0
 context.mobileAssertViewer_=name=>{rosterReads++;if(name!=='테스트교사')throw new Error('Not in roster');return name}
 assert.equal(post({action:'staffLogin',name:extraName,password:'wrong'}).ok,false)
 const extra=post({action:'staffLogin',name:' '+extraName+' ',password});assert.equal(extra.ok,true)
-assert.equal(extra.data.name,extraName);assert.ok(Math.abs(Date.parse(extra.data.expiresAt)-Date.now()-120*3600000)<10000)
+assert.equal(extra.data.name,extraName);assert.ok(Math.abs(Date.parse(extra.data.expiresAt)-Date.now()-360*3600000)<10000)
 assert.equal(post({action:'staffSession',staffToken:extra.data.token}).ok,true)
 assert.equal(rosterReads,0,'Additional login must not require or change roster data')
 // The mobile-only harness below checks the shared allowlist with the real membership function.
@@ -64,4 +71,4 @@ vm.runInContext('STAFF_ADDITIONAL_LOGIN_NAME_HASHES.pop()',context)
 assert.equal(post({action:'staffSession',staffToken:extra.data.token}).ok,false,'Removed allowlist identity must lose access')
 assert.equal(post({action:'staffSession',staffToken:second.data.token}).ok,true,'Existing roster session must survive allowlist changes')
 assert.equal(post({action:'staffLogout',staffToken:second.data.token}).ok,true)
-console.log('PASS separate desktop login allowlist, required password, 120-hour session, no roster write/read for extra identity, existing session preservation and access removal')
+console.log('PASS separate desktop login allowlist, required password, 360-hour session, no roster write/read for extra identity, existing session preservation and access removal')

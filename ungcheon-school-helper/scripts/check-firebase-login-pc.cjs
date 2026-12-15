@@ -15,13 +15,18 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('electron/main/staff-auth.
   electron,fs:disk,path:require('node:path'),
   './staff-transport':{fetchStaffJson:async()=>{calls++;throw Error('MIGRATION_URLFETCH_DAILY_QUOTA')}}
 })[id]})
-const start=()=>api.createStaffAuth(()=>'',()=>true,async name=>({name,token:'fl1.fixture',expiresAt:new Date(Date.now()+120*3600000).toISOString()}))
+const start=()=>api.createStaffAuth(()=>'',()=>true,async name=>({name,token:'fl2.fixture',expiresAt:new Date(Date.now()+360*3600000).toISOString()}))
 async function main(){
   start()
   const result=await handle({},'login',{name:'가상교사'})
   assert.ok(result.authenticated && !result.token)
+  const identity={session:result.expiresAt,name:result.teacherName}
+  await handle({},'executive',{...identity,grant:{role:'principal',accessToken:'synthetic',expiresAt:result.expiresAt}})
   const active=start()
   assert.ok((await handle({},'restore')).authenticated)
+  assert.equal((await handle({},'executive',identity)).accessToken,'synthetic')
+  assert.equal(await handle({},'executive',{...identity,name:'other'}),null)
+  assert.equal(await handle({},'executive',{...identity,session:'different'}),null)
   assert.equal(calls,0)
   await assert.rejects(active.request({action:'listLinks'}),/MIGRATION_URLFETCH_DAILY_QUOTA/)
   assert.ok(active.snapshot().authenticated)

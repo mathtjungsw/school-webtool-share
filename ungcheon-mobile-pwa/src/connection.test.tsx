@@ -18,7 +18,7 @@ vi.mock('./cache', () => ({ readUserCache: vi.fn(), writeUserCache: vi.fn(), del
 
 const SESSION_KEY = 'ungcheon.mobile.session.v1'
 const NAME = '검증교사'
-function seedSession(expiresAt = Date.now() + 72 * 60 * 60 * 1000) {
+function seedSession(expiresAt = Date.now() + 360 * 60 * 60 * 1000) {
   localStorage.setItem(SESSION_KEY, JSON.stringify({ name: NAME, accessToken: 'synthetic-session-only', expiresAt }))
 }
 function fixture(): DashboardPayload {
@@ -134,7 +134,7 @@ describe('모바일 2주 자료 미리 받기', () => {
   it('첫 로그인 때 오늘 화면을 먼저 열고, 처음 선택하는 14번째 날도 오프라인 재실행 후 표시한다', async () => {
     localStorage.removeItem(SESSION_KEY)
     vi.mocked(verifyViewer).mockResolvedValue({
-      verified: true, accessToken: 'synthetic-session-only', expiresAt: new Date(Date.now() + 72 * 3_600_000).toISOString(),
+      verified: true, accessToken: 'synthetic-session-only', expiresAt: new Date(Date.now() + 360 * 3_600_000).toISOString(),
     })
     const store = new Map<string, DashboardPayload>()
     vi.mocked(writeUserCache).mockImplementation(async (name, data, key) => { store.set(name + '/' + key, structuredClone(data)) })
@@ -443,7 +443,7 @@ describe('모바일 연결 안정화 통합', () => {
     expect(loadDashboard).not.toHaveBeenCalled()
   })
 
-  it('사용 중 72시간 세션이 만료되면 조회 중이어도 로그인 화면으로 이동한다', async () => {
+  it('사용 중 15일(360시간) 세션이 만료되면 조회 중이어도 로그인 화면으로 이동한다', async () => {
     vi.useFakeTimers()
     seedSession(Date.now() + 1000)
     vi.mocked(loadDashboard).mockReturnValue(new Promise(() => undefined))

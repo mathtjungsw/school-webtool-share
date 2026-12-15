@@ -56,8 +56,8 @@ export default function PilotLogin() {
           <button disabled={loading || !name.trim() || !password} className="btn-primary flex w-full items-center justify-center gap-2 py-3 disabled:opacity-50"><LogIn size={16} />{loading ? '확인 중...' : '로그인'}</button>
         </form>
         <div className="mt-5 space-y-2 rounded-2xl border border-white/5 bg-white/[0.025] p-4 text-[11px] text-slate-400">
-          <p className="flex items-center gap-2 text-amber-700"><ShieldCheck size={14} />교장·교감 보호 메뉴는 열 때 추가 비밀번호를 확인합니다.</p>
-          <p className="flex items-center gap-2"><Clock3 size={14} />한 번 로그인하면 이 PC에서 120시간(5일) 동안 유지됩니다.</p>
+          <p className="flex items-center gap-2 text-amber-700"><ShieldCheck size={14} />교장·교감 보호 메뉴도 추가 인증 후 최대 15일간 유지됩니다.</p>
+          <p className="flex items-center gap-2"><Clock3 size={14} />한 번 로그인하면 이 PC에서 15일(360시간) 동안 유지됩니다.</p>
         </div>
       </section>
     </main>

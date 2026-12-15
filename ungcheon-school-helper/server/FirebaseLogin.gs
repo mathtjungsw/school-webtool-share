@@ -5,7 +5,7 @@ function loginDigest_(value) {
     .map(function(b){return ('0'+((b+256)%256).toString(16)).slice(-2);}).join('');
 }
 function loginReceipt_(token,channel,key,viewer) {
-  if (typeof token !== 'string' || token.length>500 || !/^fl1\.[a-f0-9]{64}\..+$/.test(token)) return null;
+  if (typeof token !== 'string' || token.length>500 || !/^fl[12]\.[a-f0-9]{64}\..+$/.test(token)) return null;
   let name;
   try {name=decodeURIComponent(token.slice(69));} catch (_) {return null;}
   if (!name || name!==clean_(name,30) || (viewer && viewer!==name)) return null;
@@ -15,7 +15,7 @@ function loginReceipt_(token,channel,key,viewer) {
   const proof=doc && doc.data;
   if (!proof || proof.channel!==channel || proof.owner!==loginDigest_('ungcheon.staff.v1/'+loginDigest_(name)) ||
       !(proof.issued instanceof Date) || !isFinite(proof.issued.getTime()) || proof.issued.getTime()>Date.now()+60000) return null;
-  const expiresAt=proof.issued.getTime()+(channel==='pc'?120:72)*3600000;
+  const expiresAt=proof.issued.getTime()+(token.startsWith('fl2.') ? 360 : (channel==='pc'?120:72))*3600000;
   if (expiresAt<=Date.now()) return null;
   const properties=PropertiesService.getScriptProperties();
   if (channel==='pc') staffAssertViewer_(name);

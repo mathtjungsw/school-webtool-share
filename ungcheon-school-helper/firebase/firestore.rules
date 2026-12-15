@@ -38,7 +38,7 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid.matches('^staff_[a-f0-9]{64}$')
         && request.auth.token.firebase.sign_in_provider == 'password'
         && request.auth.token.ungcheonStaff == true
-        && request.time.toMillis() < (request.auth.token.auth_time + 432000) * 1000
+        && request.time.toMillis() < (request.auth.token.auth_time + (request.auth.token.auth_time * 1000 >= timestamp.date(2026, 12, 15).toMillis() ? 1296000 : 432000)) * 1000
         && request.time < timestamp.date(2027, 2, 6);
     }
     function mayReadView(key) {

@@ -215,3 +215,31 @@ it('omits periods without lessons for the class and leaves other students’ act
   expect(screen.getAllByText('3교시')).toHaveLength(1)
   for (const period of [5, 6, 7]) expect(screen.queryByText(`${period}교시`)).not.toBeInTheDocument()
 })
+
+it('prevents closing with missing checks and filters actual rows',async()=>{
+  vi.mocked(listenAttendance).mockImplementation(async (_t,_q,_s,receive)=>{
+    receive('board',{students,revision:'test',requestedAt:performance.now()})
+  })
+  showDay()
+  expect(screen.getByRole('button',{name:'하루 마감'})).toBeDisabled()
+  expect(screen.getByText('전체 7건')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('결석 1건'))
+  expect(screen.queryByText('가상나')).not.toBeInTheDocument()
+  expect(screen.getByText('가상가')).toBeInTheDocument()
+})
+it('confirms the latest revision, closes only after acknowledgement, then blocks edits',async()=>{
+  const snapshot={revision:'fresh',closed:false,students:[{...students[0],periods:{1:{homeroom:'출석',subject:'출석',lesson:{id:'LS',teacher:'가상',subject:'가상 과목'}}}}]}
+  vi.mocked(listenAttendance).mockImplementation(async (_t,_q,_s,receive)=>{
+    receive('board',{...snapshot,requestedAt:performance.now()})
+  })
+  vi.mocked(attendanceRequest).mockResolvedValueOnce(snapshot).mockImplementationOnce(async (_t,_q,init)=>{
+    expect(JSON.parse(String(init?.body))).toEqual({field:'closing',value:'close',revision:'fresh'})
+    snapshot.closed=true
+    return {closed:true}
+  })
+  showDay()
+  fireEvent.click(screen.getByText('하루 마감'))
+  fireEvent.click(screen.getByText('학급 전체 마감 확인'))
+  expect(await screen.findByText('마감 해제')).toBeInTheDocument()
+  expect(screen.queryByText('학급 전체 출석')).not.toBeInTheDocument()
+})

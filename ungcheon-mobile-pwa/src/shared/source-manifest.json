@@ -1,6 +1,22 @@
 {
-  "desktopVersion": "1.1.45",
+  "desktopVersion": "1.1.62",
   "files": {
+    "workCenter/Center.tsx": {
+      "source": "src/workCenter/Center.tsx",
+      "sha256": "ac3bba433a94817b5dfcdbcf1429fab815bd4a948a4ab8a1df0a82ee944cf5a6"
+    },
+    "workCenter/center.css": {
+      "source": "src/workCenter/center.css",
+      "sha256": "73a3a5d03b8d4bec18bec05ea99d4c04ca32e7d96fe839db9571fee7b11f53e0"
+    },
+    "workCenter/guides.json": {
+      "source": "src/workCenter/guides.json",
+      "sha256": "ea762150a5b881d175d6509af489741af02cfdf61fb411fafe1b0ddf8de37b31"
+    },
+    "workCenter/types.ts": {
+      "source": "src/workCenter/types.ts",
+      "sha256": "c7550f9dd5bd99994eb7042bd25e2386201daa1bad8095bbe3d87cae1d5a8a80"
+    },
     "ungcheonSchedule.ts": {
       "source": "src/services/ungcheonSchedule.ts",
       "sha256": "59f1687257f38b3aaa868ff0d818e35f8c524fee6224e17d51f4a9546319d50d"
