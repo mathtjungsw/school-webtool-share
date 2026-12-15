@@ -1,4 +1,5 @@
 import { PULLED_LESSONS_2026 } from '../data/pulledLessons2026'
+import { validateSchoolData, SchoolDataError } from './schoolDataValidation'
 import { HELP_CLASS_SCHEDULES } from './helpClassSchedule'
 import type { ParsedTimetable, SchoolTimetable } from './schoolTimetable'
 import {
@@ -130,7 +131,7 @@ interface CacheEntry<T = unknown> {
 type CacheListener = (data: unknown, cacheKey: string) => void
 
 const sessionCache = new Map<string, CacheEntry>()
-const resourceFailures = new Map<string, { resource: HubResource; at: number }>()
+const resourceFailures = new Map<string, { resource: HubResource; at: number; validation?:string }>()
 const inflight = new Map<string, Promise<unknown>>()
 const listeners = new Map<HubResource, Set<CacheListener>>()
 const resourceEpoch = new Map<HubResource, number>()
@@ -200,6 +201,7 @@ function hasTimetableSupplement(resource: HubResource, data: unknown, revision: 
 }
 
 function normalizeHubResourceData(resource: HubResource, data: unknown) {
+  if (data !== null) validateSchoolData(resource,data)
   const extras = data as { pulledLessons?: typeof PULLED_LESSONS_2026; helpClassSchedules?: typeof HELP_CLASS_SCHEDULES } | null
   if (resource === 'timetable' && Array.isArray(extras?.pulledLessons)) PULLED_LESSONS_2026.splice(0, PULLED_LESSONS_2026.length, ...extras.pulledLessons)
   if (resource === 'studentTimetable' && Array.isArray(extras?.helpClassSchedules)) HELP_CLASS_SCHEDULES.splice(0, HELP_CLASS_SCHEDULES.length, ...extras.helpClassSchedules)
@@ -319,7 +321,8 @@ export function getSchoolHubSourceStatus(resources: readonly HubResource[]) {
     const checkedAt = entries.length ? Math.min(...entries.map(([, entry]) => entry.checkedAt ?? entry.loadedAt)) : null
     const receivedAt = entries.length ? Math.min(...entries.map(([, entry]) => entry.loadedAt)) : null
     const failedAt = Math.max(0, ...[...resourceFailures.values()].filter(item => item.resource === resource).map(item => item.at))
-    return { resource, checkedAt, receivedAt, failedAt, state: !checkedAt ? 'unavailable' as const : failedAt > checkedAt || Date.now() - checkedAt > BACKGROUND_INTERVAL_MS[resource] ? 'cached' as const : 'fresh' as const }
+    const validation = [...resourceFailures.values()].find(item=>item.resource===resource && item.validation)?.validation
+    return { resource, checkedAt, receivedAt, failedAt, validation, state: !checkedAt ? 'unavailable' as const : validation || failedAt > checkedAt || Date.now() - checkedAt > BACKGROUND_INTERVAL_MS[resource] ? 'cached' as const : 'fresh' as const }
   })
 }
 
@@ -331,6 +334,8 @@ export async function hubRequest<T>(request: Record<string, unknown>): Promise<T
   // One identifier per transport attempt; callers retaining an operationId can
   // retry that same operation. Preserve the checklist's existing retry identity.
   const action = String(request.action ?? '')
+  const resourceToWrite = MUTATION_RESOURCE[action]
+  if (resourceToWrite && action.startsWith('replace')) validateSchoolData(resourceToWrite,request.timetable ?? request)
   const outgoing = MUTATION_RESOURCE[action] && !request.operationId
     ? { ...request, operationId: action === 'addStaffChecklist' && request.requestId ? request.requestId : crypto.randomUUID() }
     : request
@@ -446,6 +451,7 @@ async function fetchAndStore<T>(
   requestPromise = hubRequest<T>(request).then(rawData => {
     if (cacheGeneration !== generation || (resourceEpoch.get(resource) ?? 0) !== epoch) throw Error('로그인 또는 자료 버전이 변경되었습니다.')
     if (!hasTimetableSupplement(resource, rawData, knownRevision)) throw Error('시간표 추가 편성 자료를 다시 확인해 주세요.')
+    if (rawData == null && sessionCache.get(cacheKey)?.data != null) validateSchoolData(resource,rawData)
     const data = normalizeHubResourceData(resource, rawData) as T
     const revision = knownRevision || revisionFromData(data)
     const signature = revision || dataSignature(data)
@@ -466,7 +472,9 @@ async function fetchAndStore<T>(
     if (changed) notifyResource(resource, data, cacheKey)
     return data
   }).catch(error => {
-    if (cacheGeneration === generation && (resourceEpoch.get(resource) ?? 0) === epoch) resourceFailures.set(cacheKey, { resource, at: Date.now() })
+    if (cacheGeneration === generation && (resourceEpoch.get(resource) ?? 0) === epoch) resourceFailures.set(cacheKey, {
+      resource, at: Date.now(), validation: error instanceof SchoolDataError ? error.message : undefined,
+    })
     throw error
   }).finally(() => {
     if (inflight.get(cacheKey) === requestPromise) inflight.delete(cacheKey)

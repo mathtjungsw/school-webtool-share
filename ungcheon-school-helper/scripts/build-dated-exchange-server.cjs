@@ -5,7 +5,7 @@ const { resolve } = require('node:path')
 const project = resolve(__dirname, '..')
 const file = resolve(project, 'server/DatedExchangeEngine.gs')
 const result = buildSync({
-  absWorkingDir: project, stdin: { contents: "export { validateExchangeEntry } from './src/services/datedExchange'", resolveDir: project },
+  absWorkingDir: project, stdin: { contents: "export { validateExchangeEntry } from './src/services/datedExchange'; export { validateSchoolData } from './src/services/schoolDataValidation'", resolveDir: project },
   bundle: true, platform: 'neutral', mainFields: ['module','main'], target: 'es2020',
   format: 'iife', globalName: 'DatedExchangeEngine', legalComments: 'none', write: false,
 })

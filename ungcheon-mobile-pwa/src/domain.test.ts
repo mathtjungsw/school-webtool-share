@@ -49,6 +49,14 @@ describe('모바일 일정 도메인', () => {
     const change: TimetableChange = { id:'1', kind:'substitution', status:'approved', requesterName:'홍길동', targetTeacherName:'김교사', requesterAppliedAt:'', originalSlotIndex:0, replacementSlotIndex:0, originalDate:'2026-08-17', replacementDate:'2026-08-17', originalTeacher:'홍길동', replacementTeacher:'김교사', originalClass:'1-1', replacementClass:'', originalSubject:'국어', replacementSubject:'' }
     expect(timetableForDate(teacher, '2026-08-17', [change], '홍길동')[0]).toMatchObject({ value:'', changed:true, note:'대강 · 김교사' })
     expect(timetableForDate({ ...teacher, name:'김교사' }, '2026-08-17', [change], '김교사')[0]).toMatchObject({ value:'1-1\n국어', changed:true, note:'대강 수업' })
+    expect(timetableForDate(teacher,'2026-08-17',[{...change,status:'cancelled',requesterAppliedAt:'2026-08-15'}],'홍길동')[0].value).toBe('101\n국어')
+  })
+
+  it('당긴 수업은 원래 교시에서 빼고 이동한 날짜에만 표시한다', () => {
+    const moved = { ...teacher, pulledLessons:[{id:'move',date:'2026-12-11',period:2,classLabel:'1-1',subject:'국어',teacherName:teacher.name,
+      originalTeacherName:'',substituteTeacherName:'',originalSlot:'월1',originalDate:'2026-12-14',note:'',sourceRow:1}] }
+    expect(timetableForDate(moved,'2026-12-14',[],teacher.name)[0]).toMatchObject({value:'',note:'당김 이동'})
+    expect(timetableForDate(moved,'2026-12-11',[],teacher.name)[1].value).toBe('1-1\n국어')
   })
 
   it('로그인한 교사의 위원회와 승인된 수업 변경만 모은다', () => {

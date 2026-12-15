@@ -6,6 +6,7 @@ import type { PulledLesson } from './pulledLessons'
 import { buildCompositeTeacherDay, weekDates } from './teacherTimetableCalendar'
 import { parseLessonCell, PERIODS_PER_DAY, TIMETABLE_DAYS } from './timetableGrid'
 import { getTimetableDayIndex } from './specialTimetableDays'
+import { validateSchoolData } from './schoolDataValidation'
 
 export interface ExchangeSlot extends SchoolTimetableSlot { badge: string }
 export interface ExchangeWeek extends Omit<SchoolTimetable, 'teachers'> {
@@ -19,6 +20,13 @@ export function isDecemberPlanDate(date: string) {
 export function buildExchangeWeek(table: SchoolTimetable, monday: string, changes: TimetableChangeRequest[], pulled: PulledLesson[], overrides: DailyTimetableOverride[]): ExchangeWeek {
   const dates = weekDates(monday)
   const approved = changes.filter(change => change.status === 'approved')
+  const closed = new Set<string>()
+  for (const rule of overrides.filter(r => r.active && !r.targetClass && !r.targetGrade && !r.id.startsWith('dated-plan/') && r.action !== 'move_pulled')
+    .sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt))) {
+    const key = rule.date + '/' + rule.targetPeriod
+    if (rule.action === 'clear') closed.add(key)
+    else closed.delete(key)
+  }
   const teachers = table.teachers.map(teacher => {
     const slots = dates.flatMap(date => {
       const day = buildCompositeTeacherDay(table, teacher.name, date, approved, pulled, overrides)
@@ -49,13 +57,18 @@ export function buildExchangeWeek(table: SchoolTimetable, monday: string, change
           .filter(rule => (!rule.targetGrade || group.startsWith(rule.targetGrade+'-')) && (!rule.targetClass || group === rule.targetGrade+'-'+Number(rule.targetClass)))
           .sort((a,b) => Number(Boolean(b.targetClass))-Number(Boolean(a.targetClass)) || Number(Boolean(b.targetGrade))-Number(Boolean(a.targetGrade)) || b.updatedAt.localeCompare(a.updatedAt))[0]
         if (manual) source = teacher.slots[getTimetableDayIndex(manual.sourceDate)*7 + manual.sourcePeriod - 1]
-        if (value && source?.locked) { locked = true; badge = '원 시간표의 교환 제한' }
+        if (value === '출장') { locked = true; badge = '출장' }
+        if (closed.has(date + '/' + period)) { locked = true; badge = '전교 수업 없음' }
+        if (!value && lesson.source === 'substitution') { locked = true; badge = '대강 배정 완료' }
         if (lesson.warning) { locked = true; badge = lesson.warning }
         if (pending.some(change => (change.originalDate === date && change.originalSlotIndex % 7 + 1 === period)
           || (change.replacementDate === date && change.replacementSlotIndex % 7 + 1 === period))) {
           locked = true; badge = '승인 대기'
         }
-        return { value, locked, badge }
+        // A color restriction on a lesson prevents exchange only, not requesting cover.
+        const unavailable = locked ? badge || '배정 불가' : ''
+        if (!locked && value && source?.locked) { locked = true; badge = '원 시간표의 교환 제한' }
+        return { value, locked, badge, unavailable }
       })
     })
     return { ...teacher, slots }
@@ -71,7 +84,10 @@ export function buildExchangeWeek(table: SchoolTimetable, monday: string, change
       groups.set(group,assignments)
     }
     for (const assignments of groups.values()) if (assignments.length>1) {
-      for (const slot of assignments) { slot.locked=true; slot.badge='같은 학급에 여러 수업 · 수강생 확인 필요' }
+      for (const slot of assignments) {
+        slot.locked=true
+        slot.badge=slot.unavailable || '같은 학급에 여러 수업 · 수강생 확인 필요'
+      }
     }
   }
   return { ...table, teachers, dates }
@@ -103,10 +119,27 @@ export function exchangeCandidates(left: ExchangeWeek, right: ExchangeWeek, a: n
 // Called inside the existing server write transaction at request and approval time.
 export function validateExchangeEntry(table: SchoolTimetable, entry: TimetablePlanEntry, approved: TimetableChangeRequest[], pulled: PulledLesson[], overrides: DailyTimetableOverride[]) {
   if (!table) throw Error('학교 시간표를 확인할 수 없습니다.')
+  validateSchoolData('timetable',table)
+  if (entry.kind !== 'exchange' && entry.kind !== 'substitution') throw Error('수업 변경 종류를 확인하세요.')
+  if (![entry.originalDate,entry.replacementDate].every(date=>/^\d{4}-\d{2}-\d{2}$/.test(date))) throw Error('수업 날짜를 확인하세요.')
   const teachers = [entry.originalTeacher,entry.replacementTeacher].map(name => table.teachers.find(t => t.name === name))
   if (!teachers[0] || !teachers[1]) throw Error('교사 배정이 바뀌었습니다. 수업을 다시 선택하세요.')
   const ownIndex = table.teachers.indexOf(teachers[0]), otherIndex = table.teachers.indexOf(teachers[1])
   const left = buildExchangeWeek(table, entry.originalDate, approved, pulled, overrides)
+  if (entry.kind === 'substitution') {
+    const slot = entry.originalSlotIndex
+    if (entry.originalDate !== entry.replacementDate || !Number.isInteger(slot) || slot !== entry.replacementSlotIndex ||
+        left.dates[Math.floor(slot/7)] !== entry.originalDate) throw Error('대강은 원 수업과 같은 날짜·교시로 선택하세요.')
+    const reason = substitutionBlockReason(left,ownIndex,slot,otherIndex)
+    if (reason) throw Error('대강 불가 · ' + reason)
+    const own = parseLessonCell(left.teachers[ownIndex].slots[slot].value)
+    if (own.className !== entry.originalClass || own.subject !== entry.originalSubject ||
+        (entry.replacementClass && own.className !== entry.replacementClass) ||
+        (entry.replacementSubject && own.subject !== entry.replacementSubject)) {
+      throw Error('대강할 수업이 바뀌었습니다. 최신 시간표에서 다시 선택하세요.')
+    }
+    return
+  }
   const right = left.dates.includes(entry.replacementDate) ? left : buildExchangeWeek(table,entry.replacementDate,approved,pulled,overrides)
   const i = entry.originalSlotIndex, j = entry.replacementSlotIndex
   if (!Number.isInteger(i) || !Number.isInteger(j) || left.dates[Math.floor(i/7)] !== entry.originalDate || right.dates[Math.floor(j/7)] !== entry.replacementDate) throw Error('선택한 날짜와 수업 요일을 다시 확인하세요.')
@@ -114,4 +147,13 @@ export function validateExchangeEntry(table: SchoolTimetable, entry: TimetablePl
   if (reason) throw Error('교환 불가 · ' + reason)
   const own = parseLessonCell(left.teachers[ownIndex].slots[i].value), other = parseLessonCell(right.teachers[otherIndex].slots[j].value)
   if (own.className !== entry.originalClass || own.subject !== entry.originalSubject || other.className !== entry.replacementClass || other.subject !== entry.replacementSubject) throw Error('수업 배정이 바뀌었습니다. 최신 시간표에서 다시 선택하세요.')
+}
+
+export function substitutionBlockReason(table: SchoolTimetable, original: number, slot: number, replacement: number) {
+  const source = table.teachers[original]?.slots[slot]
+  const target = table.teachers[replacement]?.slots[slot]
+  if (!source || !target || original === replacement) return '두 교사와 수업 교시를 확인하세요.'
+  if (source.unavailable || !source.value.trim()) return source.unavailable || '원 수업이 없습니다.'
+  if (target.unavailable || target.locked || target.value.trim()) return target.unavailable || '상대 교사가 해당 교시에 공강이 아닙니다.'
+  return ''
 }

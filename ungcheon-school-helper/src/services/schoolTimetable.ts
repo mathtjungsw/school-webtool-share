@@ -15,6 +15,7 @@ export function schoolTimetableSlotIndex(dayIndex: number, period: number) {
 export interface SchoolTimetableSlot {
   value: string
   locked: boolean
+  unavailable?: string
 }
 
 export type DatedTeacherCell = string | [string, string]
@@ -201,13 +202,14 @@ export function findCommonFreeSlots(
   teacherIndexes: number[],
 ): number[] {
   const uniqueTeacherIndexes = [...new Set(teacherIndexes)]
-    .filter(index => Number.isInteger(index) && index >= 0 && index < timetable.teachers.length)
+  if (uniqueTeacherIndexes.some(index => !Number.isInteger(index) || !timetable.teachers[index])) return []
   if (uniqueTeacherIndexes.length < 2) return []
 
   return Array.from({ length: TOTAL_SLOTS }, (_, slotIndex) => slotIndex)
-    .filter(slotIndex => uniqueTeacherIndexes.every(teacherIndex =>
-      !timetable.teachers[teacherIndex]?.slots[slotIndex]?.value.trim(),
-    ))
+    .filter(slotIndex => uniqueTeacherIndexes.every(teacherIndex => {
+      const slot = timetable.teachers[teacherIndex].slots[slotIndex]
+      return slot && !slot.value.trim() && !slot.locked && !slot.unavailable
+    }))
 }
 
 export function slotLabel(slotIndex: number) {

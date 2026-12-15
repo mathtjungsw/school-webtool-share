@@ -105,6 +105,7 @@ test('simulation still selects exchange/substitution and forwards exact slot inp
     const invocations = []
     const timetable = { teachers: [] }
     const result = executable(memo.arguments[0], {
+      substitutionCandidates: [{teacherIndex:3}],
       timetable, candidates: [{partnerTeacherIndex:3,partnerSlotIndex:9}], ownWeek: "2026-12-07", otherWeek:"2026-12-14", right:timetable, departureWeek:true, selectedSlot: 4, teacherIndex: 1, preview: { mode, teacherIndex: 3, partnerSlotIndex: 9 },
       simulateExchange: (...args) => { invocations.push(['exchange', ...args]); return 'exchange-result' },
       simulateSubstitution: (...args) => { invocations.push(['substitution', ...args]); return 'substitution-result' },
@@ -113,6 +114,7 @@ test('simulation still selects exchange/substitution and forwards exact slot inp
     assert.deepEqual(invocations, [[mode, timetable, 1, 4, 3, ...(mode === 'exchange' ? [9,timetable,true] : [])]])
   }
   run('exchange'); run('substitution')
+  assert.equal(executable(memo.arguments[0], { timetable:{}, selectedSlot:4, preview:{mode:'substitution',teacherIndex:3}, substitutionCandidates:[] })(), null)
   assert.equal(executable(memo.arguments[0], { timetable: {}, selectedSlot: 4, preview: null })(), null)
   const grids = all(component, node => tag(node) === 'ScheduleGrid')
   assert.deepEqual(grids.map(node => attr(node, 'title').text), ['변경 전', '변경 후'])
@@ -123,6 +125,7 @@ test('simulation still selects exchange/substitution and forwards exact slot inp
 test('teacher, lesson and exchange/substitution tab changes reset stale preview', () => {
   const recorded = []
   const bindings = {
+    weekReady: true,
     setChosenTeacher: value => recorded.push(['teacher', value]), timetable: {teachers: Array.from({length:7}, (_, i) => ({name:'teacher'+i}))}, setSelectedSlot: value => recorded.push(['slot', value]),
     setPreview: value => recorded.push(['preview', value]), setViewMode: value => recorded.push(['mode', value]), setError: () => {},
   }
@@ -175,14 +178,14 @@ test('add-to-plan preserves mode/teacher/slots, existing entries, duplicate guar
     const entry = { kind: mode, originalSlotIndex: 4, replacementSlotIndex: 9, replacementTeacher: '합성교사', originalDate: '2026-08-31', replacementDate: '2026-09-01' }
     const existing = { kind: 'change', originalSlotIndex: 1, replacementSlotIndex: 2, replacementTeacher: '다른합성교사', originalDate: '2026-08-30', replacementDate: '2026-08-30' }
     const bindings = {
-      right:timetable, ownWeek:entry.originalDate, otherWeek:entry.replacementDate, slotDate:week=>week,
+      previewSimulation:{}, right:timetable, ownWeek:entry.originalDate, otherWeek:entry.replacementDate, slotDate:week=>week,
       timetable, selectedSlot: 4, preview: { mode, teacherIndex: 3, partnerSlotIndex: 9 }, teacherIndex: 1,
       planDraft: { meta: { author: '', startDate: '', endDate: '' }, entries: [existing] }, config: { teacherName: '작성교사' },
       buildPlanEntry: (...args) => { buildArgs.push(args); return entry }, setPlanDraft: value => writes.push(plain(value)),
       setError: value => errors.push(value), setSuccess: () => {}, setPreview: value => resets.push(value),
     }
     executable(variable('addPreviewToPlan'), bindings)()
-    assert.deepEqual(plain(buildArgs), [[timetable, mode, 1, 4, 3, 9, mode === 'exchange' ? {originalDate:entry.originalDate,replacementDate:entry.replacementDate,partnerTable:timetable} : null]])
+    assert.deepEqual(plain(buildArgs), [[timetable, mode, 1, 4, 3, 9, {originalDate:entry.originalDate,replacementDate:mode==='exchange'?entry.replacementDate:entry.originalDate,partnerTable:timetable}]])
     assert.deepEqual(writes[0].entries, [existing, entry])
     assert.equal(writes[0].meta.author, '작성교사')
     assert.deepEqual(resets, [null])

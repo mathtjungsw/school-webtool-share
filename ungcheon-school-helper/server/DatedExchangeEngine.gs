@@ -21,7 +21,8 @@ var DatedExchangeEngine = (() => {
   // <stdin>
   var stdin_exports = {};
   __export(stdin_exports, {
-    validateExchangeEntry: () => validateExchangeEntry
+    validateExchangeEntry: () => validateExchangeEntry,
+    validateSchoolData: () => validateSchoolData
   });
 
   // node_modules/date-fns/toDate.mjs
@@ -525,9 +526,9 @@ var DatedExchangeEngine = (() => {
       return { value, rest };
     };
   }
-  function findKey(object, predicate) {
-    for (const key in object) {
-      if (Object.prototype.hasOwnProperty.call(object, key) && predicate(object[key])) {
+  function findKey(object2, predicate) {
+    for (const key in object2) {
+      if (Object.prototype.hasOwnProperty.call(object2, key) && predicate(object2[key])) {
         return key;
       }
     }
@@ -1999,6 +2000,72 @@ var DatedExchangeEngine = (() => {
     return Array.from({ length: 5 }, (_, index) => format(addDays(start, index), "yyyy-MM-dd"));
   }
 
+  // src/services/schoolDataValidation.ts
+  var object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  var text = (value) => typeof value === "string" ? value.trim() : "";
+  var identity = (name) => text(name).replace(/\s/g, "");
+  var studentKey = (id) => String(id ?? "").trim().replace(/^([1-3])0(\d{3})$/, "$1$2");
+  var dateKey = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+  var labels = { timetable: "\uAD50\uC0AC \uC2DC\uAC04\uD45C", studentTimetable: "\uD559\uC0DD \uC2DC\uAC04\uD45C", staffRoster: "\uAD50\uC9C1\uC6D0 \uBA85\uB82C", studentRoster: "\uD559\uC0DD \uBA85\uB82C" };
+  var SchoolDataError = class extends Error {
+  };
+  function validateSchoolData(resource, data) {
+    if (!Object.prototype.hasOwnProperty.call(labels, resource)) return;
+    const label = labels[resource];
+    const table = object(data);
+    const rows = resource === "timetable" ? table.teachers : resource === "staffRoster" ? table.members : table.students;
+    if (!Array.isArray(rows) || !rows.length) throw new SchoolDataError(label + "\uC5D0 \uD655\uC778\uD560 \uD589\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    const names = /* @__PURE__ */ new Map(), ids = /* @__PURE__ */ new Map(), seats = /* @__PURE__ */ new Map();
+    let lessons = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const fail = (message2) => {
+        throw new SchoolDataError(label + " " + (i + 1) + "\uBC88\uC9F8 \uD56D\uBAA9 \xB7 " + message2);
+      };
+      const unique = (map, key, field) => {
+        if (!key) fail(field + " \uB204\uB77D");
+        if (map.has(key)) fail(field + " \uC911\uBCF5 (" + map.get(key) + "\uBC88\uC9F8 \uD56D\uBAA9\uACFC \uB3D9\uC77C)");
+        map.set(key, i + 1);
+      };
+      const item = object(rows[i]);
+      if (resource === "staffRoster" || resource === "timetable") {
+        unique(names, identity(item.name), "\uAD50\uC0AC \uC774\uB984");
+        if (resource === "staffRoster") {
+          if (text(item.id)) unique(ids, text(item.id), "\uAD50\uC9C1\uC6D0 \uC2DD\uBCC4\uC790");
+          continue;
+        }
+        if (!Array.isArray(item.slots) || item.slots.length !== 35) fail("\uC6D4~\uAE08 35\uAC1C \uAD50\uC2DC\uB97C \uD655\uC778\uD558\uC138\uC694.");
+        for (const [index, value] of item.slots.entries()) {
+          const slot = object(value);
+          if (typeof slot.value !== "string" || typeof slot.locked !== "boolean") fail("\uC6D4\uD654\uC218\uBAA9\uAE08"[Math.floor(index / 7)] + (index % 7 + 1) + "\uAD50\uC2DC \uD615\uC2DD \uC624\uB958");
+          if (text(slot.value)) lessons++;
+        }
+        for (const [date, day] of Object.entries(object(item.datedSlots))) {
+          if (!dateKey(date) || !Array.isArray(day) || !day.length || day.length > 7 || !day.every((cell) => typeof cell === "string" || Array.isArray(cell) && cell.length === 2 && cell.every((x) => typeof x === "string"))) {
+            fail("\uC784\uC2DC\uC2DC\uAC04\uD45C \uB0A0\uC9DC \uB610\uB294 \uAD50\uC2DC \uD615\uC2DD \uC624\uB958");
+          }
+        }
+        continue;
+      }
+      const student = resource === "studentTimetable" ? object(item.student) : item;
+      const id = studentKey(student.studentId);
+      if (!identity(student.name)) fail("\uD559\uC0DD \uC774\uB984 \uB204\uB77D");
+      if (!/^[1-3][1-9]\d{2}$/.test(id) || !Number(id.slice(2))) fail("\uD559\uBC88 \uD615\uC2DD \uC624\uB958");
+      unique(ids, id, "\uD559\uBC88");
+      const seat = [Number(student.grade), Number(student.className), Number(student.number)].join("-");
+      if (seat !== [id[0], id[1], Number(id.slice(2))].join("-")) fail("\uD559\uBC88\uACFC \uD559\uB144\xB7\uBC18\xB7\uBC88\uD638 \uBD88\uC77C\uCE58");
+      unique(seats, seat, "\uD559\uAE09 \uBC88\uD638");
+      if (resource === "studentTimetable") {
+        const slots = object(item.slots);
+        for (const day of "\uC6D4\uD654\uC218\uBAA9\uAE08") for (let p = 1; p <= 7; p++) {
+          const slot = object(slots[day + p]);
+          if (typeof slot.subject !== "string" || typeof slot.teacher !== "string") fail(day + p + "\uAD50\uC2DC \uB204\uB77D \uB610\uB294 \uD615\uC2DD \uC624\uB958");
+          if (text(slot.subject)) lessons++;
+        }
+      }
+    }
+    if ((resource === "timetable" || resource === "studentTimetable") && !lessons) throw new SchoolDataError(label + "\uC5D0 \uC218\uC5C5\uC774 \uD55C \uAC74\uB3C4 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  }
+
   // src/services/datedExchange.ts
   function isDecemberPlanDate(date) {
     return ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28"].includes(date);
@@ -2006,6 +2073,12 @@ var DatedExchangeEngine = (() => {
   function buildExchangeWeek(table, monday, changes, pulled, overrides) {
     const dates = weekDates(monday);
     const approved = changes.filter((change) => change.status === "approved");
+    const closed = /* @__PURE__ */ new Set();
+    for (const rule of overrides.filter((r) => r.active && !r.targetClass && !r.targetGrade && !r.id.startsWith("dated-plan/") && r.action !== "move_pulled").sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))) {
+      const key = rule.date + "/" + rule.targetPeriod;
+      if (rule.action === "clear") closed.add(key);
+      else closed.delete(key);
+    }
     const teachers = table.teachers.map((teacher) => {
       const slots = dates.flatMap((date) => {
         const day = buildCompositeTeacherDay(table, teacher.name, date, approved, pulled, overrides);
@@ -2037,9 +2110,17 @@ var DatedExchangeEngine = (() => {
           const group = parseLessonCell(value).className;
           const manual = overrides.filter((rule) => rule.active && rule.date === date && rule.targetPeriod === period && rule.action === "copy" && !rule.id.startsWith("dated-plan/")).filter((rule) => (!rule.targetGrade || group.startsWith(rule.targetGrade + "-")) && (!rule.targetClass || group === rule.targetGrade + "-" + Number(rule.targetClass))).sort((a, b) => Number(Boolean(b.targetClass)) - Number(Boolean(a.targetClass)) || Number(Boolean(b.targetGrade)) - Number(Boolean(a.targetGrade)) || b.updatedAt.localeCompare(a.updatedAt))[0];
           if (manual) source = teacher.slots[getTimetableDayIndex(manual.sourceDate) * 7 + manual.sourcePeriod - 1];
-          if (value && source?.locked) {
+          if (value === "\uCD9C\uC7A5") {
             locked = true;
-            badge = "\uC6D0 \uC2DC\uAC04\uD45C\uC758 \uAD50\uD658 \uC81C\uD55C";
+            badge = "\uCD9C\uC7A5";
+          }
+          if (closed.has(date + "/" + period)) {
+            locked = true;
+            badge = "\uC804\uAD50 \uC218\uC5C5 \uC5C6\uC74C";
+          }
+          if (!value && lesson.source === "substitution") {
+            locked = true;
+            badge = "\uB300\uAC15 \uBC30\uC815 \uC644\uB8CC";
           }
           if (lesson.warning) {
             locked = true;
@@ -2049,7 +2130,12 @@ var DatedExchangeEngine = (() => {
             locked = true;
             badge = "\uC2B9\uC778 \uB300\uAE30";
           }
-          return { value, locked, badge };
+          const unavailable = locked ? badge || "\uBC30\uC815 \uBD88\uAC00" : "";
+          if (!locked && value && source?.locked) {
+            locked = true;
+            badge = "\uC6D0 \uC2DC\uAC04\uD45C\uC758 \uAD50\uD658 \uC81C\uD55C";
+          }
+          return { value, locked, badge, unavailable };
         });
       });
       return { ...teacher, slots };
@@ -2067,7 +2153,7 @@ var DatedExchangeEngine = (() => {
       for (const assignments of groups.values()) if (assignments.length > 1) {
         for (const slot of assignments) {
           slot.locked = true;
-          slot.badge = "\uAC19\uC740 \uD559\uAE09\uC5D0 \uC5EC\uB7EC \uC218\uC5C5 \xB7 \uC218\uAC15\uC0DD \uD655\uC778 \uD544\uC694";
+          slot.badge = slot.unavailable || "\uAC19\uC740 \uD559\uAE09\uC5D0 \uC5EC\uB7EC \uC218\uC5C5 \xB7 \uC218\uAC15\uC0DD \uD655\uC778 \uD544\uC694";
         }
       }
     }
@@ -2092,10 +2178,24 @@ var DatedExchangeEngine = (() => {
   }
   function validateExchangeEntry(table, entry, approved, pulled, overrides) {
     if (!table) throw Error("\uD559\uAD50 \uC2DC\uAC04\uD45C\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    validateSchoolData("timetable", table);
+    if (entry.kind !== "exchange" && entry.kind !== "substitution") throw Error("\uC218\uC5C5 \uBCC0\uACBD \uC885\uB958\uB97C \uD655\uC778\uD558\uC138\uC694.");
+    if (![entry.originalDate, entry.replacementDate].every((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))) throw Error("\uC218\uC5C5 \uB0A0\uC9DC\uB97C \uD655\uC778\uD558\uC138\uC694.");
     const teachers = [entry.originalTeacher, entry.replacementTeacher].map((name) => table.teachers.find((t) => t.name === name));
     if (!teachers[0] || !teachers[1]) throw Error("\uAD50\uC0AC \uBC30\uC815\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uC218\uC5C5\uC744 \uB2E4\uC2DC \uC120\uD0DD\uD558\uC138\uC694.");
     const ownIndex = table.teachers.indexOf(teachers[0]), otherIndex = table.teachers.indexOf(teachers[1]);
     const left = buildExchangeWeek(table, entry.originalDate, approved, pulled, overrides);
+    if (entry.kind === "substitution") {
+      const slot = entry.originalSlotIndex;
+      if (entry.originalDate !== entry.replacementDate || !Number.isInteger(slot) || slot !== entry.replacementSlotIndex || left.dates[Math.floor(slot / 7)] !== entry.originalDate) throw Error("\uB300\uAC15\uC740 \uC6D0 \uC218\uC5C5\uACFC \uAC19\uC740 \uB0A0\uC9DC\xB7\uAD50\uC2DC\uB85C \uC120\uD0DD\uD558\uC138\uC694.");
+      const reason2 = substitutionBlockReason(left, ownIndex, slot, otherIndex);
+      if (reason2) throw Error("\uB300\uAC15 \uBD88\uAC00 \xB7 " + reason2);
+      const own2 = parseLessonCell(left.teachers[ownIndex].slots[slot].value);
+      if (own2.className !== entry.originalClass || own2.subject !== entry.originalSubject || entry.replacementClass && own2.className !== entry.replacementClass || entry.replacementSubject && own2.subject !== entry.replacementSubject) {
+        throw Error("\uB300\uAC15\uD560 \uC218\uC5C5\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uCD5C\uC2E0 \uC2DC\uAC04\uD45C\uC5D0\uC11C \uB2E4\uC2DC \uC120\uD0DD\uD558\uC138\uC694.");
+      }
+      return;
+    }
     const right = left.dates.includes(entry.replacementDate) ? left : buildExchangeWeek(table, entry.replacementDate, approved, pulled, overrides);
     const i = entry.originalSlotIndex, j = entry.replacementSlotIndex;
     if (!Number.isInteger(i) || !Number.isInteger(j) || left.dates[Math.floor(i / 7)] !== entry.originalDate || right.dates[Math.floor(j / 7)] !== entry.replacementDate) throw Error("\uC120\uD0DD\uD55C \uB0A0\uC9DC\uC640 \uC218\uC5C5 \uC694\uC77C\uC744 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694.");
@@ -2103,6 +2203,14 @@ var DatedExchangeEngine = (() => {
     if (reason) throw Error("\uAD50\uD658 \uBD88\uAC00 \xB7 " + reason);
     const own = parseLessonCell(left.teachers[ownIndex].slots[i].value), other = parseLessonCell(right.teachers[otherIndex].slots[j].value);
     if (own.className !== entry.originalClass || own.subject !== entry.originalSubject || other.className !== entry.replacementClass || other.subject !== entry.replacementSubject) throw Error("\uC218\uC5C5 \uBC30\uC815\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uCD5C\uC2E0 \uC2DC\uAC04\uD45C\uC5D0\uC11C \uB2E4\uC2DC \uC120\uD0DD\uD558\uC138\uC694.");
+  }
+  function substitutionBlockReason(table, original, slot, replacement) {
+    const source = table.teachers[original]?.slots[slot];
+    const target = table.teachers[replacement]?.slots[slot];
+    if (!source || !target || original === replacement) return "\uB450 \uAD50\uC0AC\uC640 \uC218\uC5C5 \uAD50\uC2DC\uB97C \uD655\uC778\uD558\uC138\uC694.";
+    if (source.unavailable || !source.value.trim()) return source.unavailable || "\uC6D0 \uC218\uC5C5\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.";
+    if (target.unavailable || target.locked || target.value.trim()) return target.unavailable || "\uC0C1\uB300 \uAD50\uC0AC\uAC00 \uD574\uB2F9 \uAD50\uC2DC\uC5D0 \uACF5\uAC15\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
+    return "";
   }
   return __toCommonJS(stdin_exports);
 })();

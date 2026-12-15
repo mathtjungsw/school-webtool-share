@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { checkStudentAssignments, validateSchoolData } from '../services/schoolDataValidation'
 import { motion } from 'framer-motion'
 import {
   AlertCircle, CheckCircle2, FileSpreadsheet, FolderOpen, GraduationCap,
@@ -253,6 +254,8 @@ export default function StudentTimetablePage() {
       const stats = getStudentTimetableStats(nextDataset)
       const roster = await getSharedStudentRoster(true)
       const prepared = prepareSharedStudentTimetable(nextDataset, roster?.students ?? [])
+      validateSchoolData('studentTimetable',prepared)
+      checkStudentAssignments(prepared.students,roster?.students ?? [])
       const confirmed = confirm(
         `학생별 시간표 공유 자료를 교체할까요?\n\n학생 ${prepared.studentCount}명 · 학급 ${stats.classes}개 · 강좌 ${stats.courses}개\n\n학생 명렬에 등록된 1학년은 학급 기본시간표로 함께 생성됩니다.\nExcel 원본은 전송되지 않으며 조회용 시간표만 저장됩니다.`,
       )

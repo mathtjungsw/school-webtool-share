@@ -5,9 +5,13 @@ const compiled = ts.transpileModule(fs.readFileSync('src/services/schoolHub.ts',
 }).outputText
 const captured = [], invalidated = [], moduleFixture = {exports: {}}
 let sequence = 0, reject = false
+const validation={}
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/services/schoolDataValidation.ts','utf8'),{
+  compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS},
+}).outputText,{exports:validation})
 vm.runInNewContext(compiled, {
   module: moduleFixture, exports: moduleFixture.exports,
-  require: name => { assert.ok(['./studentTimetable', './rosterAttendance', './studentId', '../data/pulledLessons2026','./helpClassSchedule'].includes(name)); return {} },
+  require: name => { if(name==='./schoolDataValidation')return validation; assert.ok(['./studentTimetable', './rosterAttendance', './studentId', '../data/pulledLessons2026','./helpClassSchedule'].includes(name)); return {} },
   crypto: {randomUUID: () => `synthetic-operation-${++sequence}`},
   window: {electron: {
     schoolHubRequest: async request => {captured.push(request); if (reject) throw Error('synthetic network failure'); return {ok:true, data:{saved:true}}},

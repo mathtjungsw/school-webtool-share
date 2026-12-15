@@ -89,6 +89,72 @@ history.push({...second,targetTeacherName:'다',requesterName:'나',respondedAt:
 assert.throws(()=>context.cancelSchoolChangeInOrder_({id:'A',requesterName:'가'}),/나중에 승인/)
 assert.equal(writes,4)
 assert.equal(held,false)
+
+// Exercise both renderer functions and the exact generated server code with synthetic data.
+const helpers = buildSync({stdin:{contents:`
+  export { findSubstitutionCandidates, buildPlanEntry } from './src/services/timetablePlan'
+  export { findCommonFreeSlots } from './src/services/schoolTimetable'
+  export { unmatchedTeachers, checkStudentAssignments } from './src/services/schoolDataValidation'
+`,resolveDir:process.cwd()},bundle:true,external:['xlsx'],platform:'node',write:false,format:'cjs'}).outputFiles[0].text
+const api={exports:{}}
+new Function('module','require',helpers)(api,require)
+const { findSubstitutionCandidates, findCommonFreeSlots, buildPlanEntry, unmatchedTeachers, checkStudentAssignments }=api.exports
+const monday='2026-12-14'
+const master={teachers:['원교사','대강교사','출장교사'].map(name=>({name,slots:Array.from({length:35},()=>({value:'',locked:false}))}))}
+master.teachers[0].slots[0]={value:'101\n역사',locked:true}
+const base=buildExchangeWeek(master,monday,[],[],[])
+const cover=buildPlanEntry(base,'substitution',0,0,1,0,{originalDate:monday,replacementDate:monday,partnerTable:base})
+assert.deepEqual(findSubstitutionCandidates(base,0,0),[1,2])
+assert.ok(findCommonFreeSlots(base,[1,2]).includes(0))
+validate(master,cover,[],[],[])
+assert.throws(()=>validate(master,{...cover,replacementDate:'2026-12-15'},[],[],[]),/같은 날짜/)
+assert.throws(()=>validate(master,{...cover,originalSubject:'변경'},[],[],[]),/바뀌/)
+const applied={...cover,status:'approved',id:'approved-cover',respondedAt:monday}
+const covered=buildExchangeWeek(master,monday,[applied],[],[])
+assert.equal(covered.teachers[1].slots[0].value,'1-1\n역사')
+assert.ok(!findCommonFreeSlots(covered,[0,2]).includes(0))
+assert.ok(!findCommonFreeSlots(covered,[1,2]).includes(0))
+assert.throws(()=>validate(master,cover,[applied],[],[]),/대강 불가/)
+const pending=buildExchangeWeek(master,monday,[{...applied,status:'pending'}],[],[])
+assert.deepEqual(findSubstitutionCandidates(pending,0,0),[])
+assert.ok(!findCommonFreeSlots(pending,[1,2]).includes(0))
+const closed=[{date:monday,action:'clear',id:'close',active:true,targetPeriod:1,updatedAt:monday}]
+assert.ok(!findCommonFreeSlots(buildExchangeWeek(master,monday,[],[],closed),[1,2]).includes(0))
+assert.throws(()=>validate(master,cover,[],[],closed),/대강 불가/)
+assert.deepEqual(findCommonFreeSlots(buildExchangeWeek(master,'2027-01-04',[],[],[]),[1,2]),[])
+const temporary=structuredClone(master)
+for(const [i,t] of temporary.teachers.entries()) t.datedSlots={'2026-12-21':[i===2?['','출장']:i===0?'101\n역사':'','']}
+const scheduled=buildExchangeWeek(temporary,'2026-12-21',[],[],[])
+assert.deepEqual(findSubstitutionCandidates(scheduled,0,0),[1])
+assert.deepEqual(findCommonFreeSlots(scheduled,[1,2]),[1])
+const trip={...cover,originalDate:'2026-12-21',replacementDate:'2026-12-21',replacementTeacher:'출장교사'}
+assert.throws(()=>validate(temporary,trip,[],[],[]),/출장/)
+const pulled=[{teacherName:'대강교사',date:monday,period:1,classLabel:'1-2',subject:'과학'}]
+assert.deepEqual(findSubstitutionCandidates(buildExchangeWeek(master,monday,[],pulled,[]),0,0),[2])
+assert.throws(()=>validate(master,cover,[],pulled,[]),/공강/)
+history.splice(0,history.length,{...cover,id:'cover',status:'pending',targetTeacherName:'대강교사',requesterName:'원교사'})
+context.privateSchoolServe_=()=>master
+master.teachers[1].slots[0].value='102\n과학'
+assert.throws(()=>context.approveCurrentSchoolChange_({id:'cover',responderName:'대강교사'}),/공강/)
+assert.equal(writes,4)
+assert.equal(history[0].status,'pending')
+master.teachers[1].slots[0].value=''
+assert.equal(context.approveCurrentSchoolChange_({id:'cover',responderName:'대강교사'}).status,'approved')
+assert.equal(writes,8)
+assert.equal(held,false)
+const check=context.DatedExchangeEngine.validateSchoolData
+assert.throws(()=>check('timetable',{teachers:[]}),/확인할 행/)
+assert.throws(()=>check('timetable',{teachers:[master.teachers[0],master.teachers[0]]}),/중복/)
+assert.throws(()=>check('timetable',{teachers:[{name:'테스트',slots:[]}]}),/35개/)
+assert.throws(()=>check('staffRoster',{members:[{name:'가',id:'1'},{name:'나',id:'1'}]}),/식별자 중복/)
+const student={studentId:'1101',grade:'1',className:'1',number:'1',name:'가상'}
+check('studentRoster',{students:[student]})
+assert.throws(()=>check('studentRoster',{students:[student,{...student,studentId:'10101'}]}),/중복/)
+assert.throws(()=>check('studentRoster',{students:[{...student,number:'2'}]}),/불일치/)
+assert.throws(()=>check('studentTimetable',{students:[{student,slots:{}}]}),/교시 누락/)
+assert.throws(()=>checkStudentAssignments([{student}],[{...student,name:'다름'}]),/이름 불일치/)
+assert.deepEqual(unmatchedTeachers(master.teachers,master.teachers.slice(0,2)),['출장교사'])
+console.log('PASS dated cover, common free periods, trips, pending and late conflict, roster and timetable validation')
 if (process.argv[2] === '--stdin' || (process.argv[2] && process.argv[3])) {
   const [privatePlan, master] = process.argv[2] === '--stdin'
     ? JSON.parse(fs.readFileSync(0, 'utf8'))

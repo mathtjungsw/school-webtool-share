@@ -254,7 +254,7 @@ function privateSchoolRetryMirror_(body) {
 function privateSchoolRoute_(action,body){
   if(action==='getSyncManifest')return {data:privateSchoolManifest_()};
   if (action==='getTimetableOverrides') return {data:readSchoolScheduleOverrides_(body)};
-  if (action==='createTimetableChange' && body.entry && body.entry.kind==='exchange') {
+  if (action==='createTimetableChange' && body.entry && ['exchange','substitution'].includes(body.entry.kind)) {
     validateCurrentDatedExchange_(body.entry);
     return {data:createTimetableChange_(body)};
   }
@@ -270,5 +270,6 @@ function privateSchoolRoute_(action,body){
   }
   requireAdmin_(body.adminPassword);
   privateSchoolValidateInput_(body);
+  DatedExchangeEngine.validateSchoolData(group,body.timetable || body);
   return null;
 }

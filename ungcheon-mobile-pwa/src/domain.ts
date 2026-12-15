@@ -162,7 +162,7 @@ export function parseSlot(value: string) {
   return { className: match ? `${match[1]}-${Number(match[2])}` : raw, subject: lines.slice(1).join(' · ') }
 }
 export function isApplied(change: TimetableChange, name: string) {
-  return change.status === 'approved' || Boolean(change.requesterAppliedAt && change.requesterName === name)
+  return change.status === 'approved' || Boolean(change.status !== 'cancelled' && change.requesterAppliedAt && change.requesterName === name)
 }
 export function timetableForDate(teacher: TeacherTimetable | null, date: string, changes: TimetableChange[], teacherName: string, overrides: DailyTimetableOverride[] = []): LessonView[] {
   const dayIndex = getTimetableDayIndex(date)
@@ -177,7 +177,10 @@ export function timetableForDate(teacher: TeacherTimetable | null, date: string,
     const note = dateCells ? (Array.isArray(cell) ? cell[1] : cell === undefined ? '수업 없음' : '학교 임시시간표') : ''
     return { period: index + 1, value: overrideBase[index] ?? '', ...(note ? {note, changed:true} : {}) }
   })
-  pulledLessons.filter(item => item.date === date && item.teacherName.trim() === teacherName.trim()).forEach(item => {
+  pulledLessons.filter(item => item.teacherName.trim() === teacherName.trim()).forEach(item => {
+    const from = item.originalDate === date && item.originalSlot?.match(/[월화수목금](\d+)/)
+    if (from && lessons[Number(from[1])-1]) Object.assign(lessons[Number(from[1])-1], { value: '', changed: true, note: '당김 이동' })
+    if (item.date !== date) return
     const cell = lessons[item.period - 1] ?? { period: item.period, value: '' }
     Object.assign(cell, { value: `${item.classLabel}\n${item.subject}`, changed: true, note: item.substituteTeacherName ? `당김 · ${item.substituteTeacherName} 보강` : '당김수업' })
     if (!lessons[item.period - 1]) lessons.push(cell)

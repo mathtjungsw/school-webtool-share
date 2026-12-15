@@ -565,8 +565,17 @@ export function prepareSharedStudentTimetable(
     )
   }
 
+  const names = new Map<string,string>()
+  for (const enrollment of dataset.enrollments) {
+    const id = canonicalStudentId(enrollment.studentId)
+    const name = enrollment.name.trim()
+    if (names.has(id) && names.get(id)!==name) throw Error('수강생 자료에서 같은 학번에 서로 다른 이름이 있습니다.')
+    names.set(id,name)
+  }
   const students = getStudentSummaries(dataset).map(student => {
     const personal = buildPersonalTimetable(dataset, student.studentId)
+    if (personal.warnings.length) throw Error(`학생 시간표 연결 오류 · ${student.classLabel} ${student.number}번 · ${personal.warnings[0]}`)
+    if (personal.selections.some(course=>!course.times.length)) throw Error(`학생 시간표 연결 오류 · ${student.classLabel} ${student.number}번 · 운영시간이 없는 강좌가 있습니다.`)
     return {
       ...personal,
       slots: Object.fromEntries(

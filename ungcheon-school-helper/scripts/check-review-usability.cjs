@@ -59,6 +59,7 @@ test('pulled source collisions are reported even with different destinations', (
   assert.equal(overrideScopesOverlap(a, b), true)
   assert.equal(overrideScopesOverlap(a, rule('c', { date: '2026-09-22', targetPeriod: 1 })), true)
 })
+const goodTable = version=>({ version, teachers:[{name:'가상교사',slots:Array.from({length:35},(_,i)=>({value:i?'':'101\n국어',locked:false}))}] })
 async function testCacheFreshness() {
   let now = Date.parse('2026-09-25T00:00:00Z')
   let failed = false
@@ -68,7 +69,7 @@ async function testCacheFreshness() {
     schoolHubRequest: async req => req.action === 'getSyncManifest'
       ? { ok: true, data: { resources: { timetable: 'v:1' } } }
       : failed ? { ok: false, error: 'synthetic offline' }
-        : { ok: true, data: { version: 1, teachers: [] } },
+        : { ok: true, data: goodTable(1) },
   }
   const hub = bundle('src/services/schoolHub.ts', null, { Date: Clock, window: { electron, dispatchEvent: () => {} }, Event, console })
   await hub.getSchoolTimetable(true)
@@ -95,7 +96,7 @@ async function testLocalTimetable() {
   const nextTurn = () => new Promise(resolve => setImmediate(resolve))
   let allowManifest
   const waiting = new Promise(resolve => { allowManifest = resolve })
-  const old = {version:1, teachers:[]}, updated = {version:2, teachers:[]}
+  const old = goodTable(1), updated = goodTable(2)
   const disk = new Map([['timetable',{cacheKey:'timetable', resource:'timetable', revision:'v:1', loadedAt:1, data:old}]])
   const reads = [], requests = []
   const electron = {
@@ -129,6 +130,16 @@ async function testLocalTimetable() {
   await assert.rejects(oldSession, /로그인/)
   assert.equal(hub.peekHubData('timetable'), undefined)
   assert.equal(requests.length, 2)
+  electron.schoolHubCacheGet = async key=>disk.get(key)
+  electron.schoolHubRequest = async req=>req.action==='getSyncManifest' ?
+    {ok:true,data:{resources:{timetable:'v:3'}}} : {ok:true,data:{version:3,teachers:[]}}
+  assert.equal(await hub.getSchoolTimetable(),updated)
+  await nextTurn()
+  assert.equal(hub.peekHubData('timetable'),updated)
+  assert.equal(disk.get('timetable').data,updated)
+  assert.match(hub.getSchoolHubSourceStatus(['timetable'])[0].validation,/교사 시간표/)
+  await assert.rejects(hub.replaceSchoolTimetable({teachers:[]},'synthetic','synthetic'),/교사 시간표/)
+  assert.equal(hub.peekHubData('timetable'),updated)
   count++
   console.log('PASS scoped disk restore before network, coalesced checks, changed-only download and logout during restore')
 }

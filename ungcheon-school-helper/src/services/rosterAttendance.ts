@@ -178,6 +178,10 @@ export function parseStaffRosterWorkbook(bytes: number[]): StaffMember[] {
           if (!name || !position || name === '성명' || position === '직책') continue
           if (!/^[가-힣A-Za-z][가-힣A-Za-z·.\s]{1,29}$/.test(name)) continue
           const existing = byName.get(name)
+          if (existing && (existing.position!==position || existing.homeroom && homeroom && existing.homeroom!==homeroom ||
+            existing.subject && subject && existing.subject!==subject)) {
+            throw Error(`교직원 명렬 ${rowIndex+1}행 · 동일한 이름에 다른 직책·담임·교과가 있습니다.`)
+          }
           const serial = orderColumn === undefined ? NaN : Number(clean(rows[rowIndex]?.[orderColumn]))
           byName.set(name, {
             id: existing?.id ?? crypto.randomUUID(),
@@ -235,12 +239,13 @@ export function parseStudentRosterWorkbook(bytes: number[]): StudentRosterEntry[
       for (let rowIndex = headerRow + 1; rowIndex < rows.length; rowIndex += 1) {
         const rawStudentId = compact(rows[rowIndex]?.[baseColumn])
         const name = clean(rows[rowIndex]?.[baseColumn + 1])
-        if (!/^\d{4,5}$/.test(rawStudentId) || !name) continue
+        if (!/^\d+$/.test(rawStudentId) || rawStudentId.length<4 && !name) continue
+        if (!/^[1-3]0?[1-9]\d{2}$/.test(rawStudentId) || !name) throw Error(`${grade}학년 ${className}반 ${rowIndex+1}행 · 학번과 이름을 확인하세요.`)
         const studentId = canonicalStudentId(rawStudentId)
-        if (studentId.slice(0, 1) !== grade) continue
         const inferredClass = studentClassFromId(studentId)
-        if (inferredClass !== className) continue
+        if (studentId[0]!==grade || inferredClass!==className) throw Error(`${grade}학년 ${className}반 ${rowIndex+1}행 · 학번이 학년·반과 다릅니다.`)
         const previous = byId.get(studentId)
+        if (previous && previous.name!==name) throw Error(`${grade}학년 ${className}반 ${rowIndex+1}행 · 같은 학번에 다른 이름이 있습니다.`)
         byId.set(studentId, {
           studentId,
           name,

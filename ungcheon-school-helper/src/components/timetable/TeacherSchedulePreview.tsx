@@ -98,7 +98,7 @@ function ScheduleGrid({
                   )}
                 >
                   <span className="text-[8px] text-slate-600">{periodOffset + 1}</span>
-                  <span className="block font-semibold break-words">{lines[0] || '공강'}</span>
+                  <span className="block font-semibold break-words">{lines[0] || slot.unavailable || '공강'}</span>
                   {lines.slice(1).map((line, index) => <span key={index} className="block text-slate-500 break-words">{line}</span>)}
                 </div>
               )

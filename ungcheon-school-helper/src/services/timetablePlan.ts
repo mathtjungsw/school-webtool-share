@@ -3,6 +3,7 @@ import { PERIODS_PER_DAY, TIMETABLE_DAYS } from './schoolTimetable'
 import { parseLessonCell } from './timetableGrid'
 export { parseLessonCell } from './timetableGrid'
 import type { StaffMember } from './rosterAttendance'
+import { substitutionBlockReason } from './datedExchange'
 
 export type TimetablePlanKind = 'exchange' | 'substitution' | 'change'
 
@@ -102,18 +103,8 @@ export function findSubstitutionCandidates(
   selectedTeacherIndex: number,
   selectedSlotIndex: number,
 ): number[] {
-  const selected = timetable.teachers[selectedTeacherIndex]?.slots[selectedSlotIndex]
-  // 색상 제한은 수업 교환에만 적용한다. 대강은 원래 수업의 색상과
-  // 관계없이 같은 시간에 비어 있는 교사를 찾을 수 있어야 한다.
-  if (!selected?.value) return []
-  return timetable.teachers
-    .map((teacher, index) => ({ teacher, index }))
-    .filter(({ teacher, index }) =>
-      index !== selectedTeacherIndex &&
-      !teacher.slots[selectedSlotIndex]?.value &&
-      !teacher.slots[selectedSlotIndex]?.locked,
-    )
-    .map(({ index }) => index)
+  return timetable.teachers.flatMap((_, index) =>
+    substitutionBlockReason(timetable, selectedTeacherIndex, selectedSlotIndex, index) ? [] : [index])
 }
 
 const RELATED_SUBJECT_GROUPS = [

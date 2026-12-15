@@ -1,4 +1,5 @@
 import { useTimetableCopy } from '../services/useTimetableCopy'
+import { unmatchedTeachers, validateSchoolData } from '../services/schoolDataValidation'
 import ExchangeWeekPicker from '../components/timetable/ExchangeWeekPicker'
 import { buildExchangeWeek, exchangeCandidates, exchangeBlockReason } from '../services/datedExchange'
 import { weekDates } from '../services/teacherTimetableCalendar'
@@ -93,6 +94,7 @@ export default function TimetableSwapPage() {
   const [freeTeacherNames, setFreeTeacherNames] = useState<string[] | null>(null)
   const commonFreeTeacherIndexes = useMemo(() => (freeTeacherNames ?? [viewer]).map(name =>
     rawTimetable?.teachers.findIndex(t => t.name === name) ?? -1).filter(index => index >= 0), [freeTeacherNames, viewer, rawTimetable])
+  const missingFreeTeacher = Boolean(freeTeacherNames && commonFreeTeacherIndexes.length !== freeTeacherNames.length)
   const setCommonFreeTeacherIndexes = (indices: number[]) => setFreeTeacherNames(indices.map(index => rawTimetable!.teachers[index].name))
   const [previewChoice, choosePreview] = useState<{mode: PreviewSelection['mode']; teacher: string; partnerSlotIndex: number; value: string} | null>(null)
   const previewRegionRef = useRef<HTMLDivElement>(null)
@@ -111,19 +113,21 @@ export default function TimetableSwapPage() {
   const partnerFilter = partnerIndex >= 0 && partnerIndex !== teacherIndex ? String(partnerIndex) : ''
   const [departureWeek,setDepartureWeek] = useState(false)
   const exchange = viewMode === 'exchange' && configured
-  const ownChanges = useExchangeWeek(viewer, ownWeek, exchange)
+  const weekly = configured && (exchange || viewMode === 'substitution' || viewMode === 'common_free')
+  const ownChanges = useExchangeWeek(viewer, ownWeek, weekly)
   const otherChanges = useExchangeWeek(viewer, otherWeek, exchange && ownWeek !== otherWeek)
   const confirmed = useMemo(() => [...new Map([...(ownChanges.data ?? []), ...(otherChanges.data ?? []),
     ...changeRequests.filter(item => item.status === 'pending')].map(item => [item.id, item])).values()],
     [ownChanges.data, otherChanges.data, changeRequests])
-  const exchangeReady = ownChanges.data !== undefined && (ownWeek === otherWeek || otherChanges.data !== undefined)
+  const weekReady = ownChanges.data !== undefined && (!exchange || ownWeek === otherWeek || otherChanges.data !== undefined)
     && overrideCopy.data !== undefined && personal.data !== undefined
+  const exchangeReady = exchange && weekReady
   const weekError = ownChanges.error || otherChanges.error || overrideCopy.error || personal.error
-  const left = useMemo(() => exchange && rawTimetable
-    ? buildExchangeWeek(rawTimetable,ownWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[exchange,rawTimetable,ownWeek,confirmed,timetableOverrides])
-  const right = useMemo(() => left && ownWeek===otherWeek ? left : left && rawTimetable
-    ? buildExchangeWeek(rawTimetable,otherWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[left,ownWeek,otherWeek,rawTimetable,confirmed,timetableOverrides])
-  const timetable = viewMode==='exchange' ? left : operatingTable
+  const left = useMemo(() => weekly && rawTimetable
+    ? buildExchangeWeek(rawTimetable,ownWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[weekly,rawTimetable,ownWeek,confirmed,timetableOverrides])
+  const right = useMemo(() => !exchange ? null : left && ownWeek===otherWeek ? left : left && rawTimetable
+    ? buildExchangeWeek(rawTimetable,otherWeek,confirmed,PULLED_LESSONS_2026,timetableOverrides) : null,[exchange,left,ownWeek,otherWeek,rawTimetable,confirmed,timetableOverrides])
+  const timetable = weekly ? left : operatingTable
   const teacher = timetable?.teachers[teacherIndex]
   const selectedSlot = teacher && selection && teacher.name === selection.teacher &&
     teacher.slots[selection.slot]?.value === selection.value ? selection.slot : null
@@ -203,7 +207,7 @@ export default function TimetableSwapPage() {
     return grouped
   }, [candidates])
   const substitutionCandidates = useMemo(() => {
-    if (!timetable || selectedSlot === null) return []
+    if (viewMode !== 'substitution' || !weekReady || !timetable || selectedSlot === null) return []
     const candidateIndexes = findSubstitutionCandidates(timetable, teacherIndex, selectedSlot)
     return rankSubstitutionCandidates(
       candidateIndexes,
@@ -211,10 +215,11 @@ export default function TimetableSwapPage() {
       timetable.teachers,
       staffRoster?.members ?? [],
     )
-  }, [staffRoster, timetable, teacherIndex, selectedSlot])
+  }, [viewMode, weekReady, staffRoster, timetable, teacherIndex, selectedSlot])
 
   const previewSimulation = useMemo(() => {
     if (!timetable || selectedSlot === null || !preview) return null
+    if (preview.mode==='substitution' && !substitutionCandidates.some(c=>c.teacherIndex===preview.teacherIndex)) return null
     if (preview.mode==='exchange' && !candidates.some(c=>c.partnerTeacherIndex===preview.teacherIndex && c.partnerSlotIndex===preview.partnerSlotIndex)) return null
     return preview.mode === 'exchange'
       ? simulateExchange(
@@ -232,10 +237,10 @@ export default function TimetableSwapPage() {
           selectedSlot,
           preview.teacherIndex,
         )
-  }, [preview, selectedSlot, teacherIndex, timetable,candidates,right,ownWeek,otherWeek,departureWeek])
+  }, [preview, selectedSlot, teacherIndex, timetable,candidates,substitutionCandidates,right,ownWeek,otherWeek,departureWeek])
 
   const addPreviewToPlan = () => {
-    if (!timetable || selectedSlot === null || !preview) return
+    if (!timetable || selectedSlot === null || !preview || !previewSimulation) return
     const entry = buildPlanEntry(
       timetable,
       preview.mode,
@@ -243,7 +248,8 @@ export default function TimetableSwapPage() {
       selectedSlot,
       preview.teacherIndex,
       preview.partnerSlotIndex,
-      preview.mode==='exchange' && right ? {originalDate:slotDate(ownWeek,selectedSlot),replacementDate:slotDate(otherWeek,preview.partnerSlotIndex),partnerTable:right} : undefined,
+      preview.mode==='exchange' && right ? {originalDate:slotDate(ownWeek,selectedSlot),replacementDate:slotDate(otherWeek,preview.partnerSlotIndex),partnerTable:right}
+        : {originalDate:slotDate(ownWeek,selectedSlot),replacementDate:slotDate(ownWeek,selectedSlot),partnerTable:timetable},
     )
     const duplicate = planDraft.entries.some(item =>
       item.kind === entry.kind && item.originalDate === entry.originalDate && item.replacementDate === entry.replacementDate && item.originalTeacher === entry.originalTeacher &&
@@ -310,8 +316,13 @@ export default function TimetableSwapPage() {
     try {
       const parsed = await chooseAndParseTimetable()
       if (!parsed) return
+      validateSchoolData('timetable',parsed)
+      const members = staffRoster?.members ?? (await getSharedStaffRoster())?.members
+      const missing = members ? unmatchedTeachers(parsed.teachers,members) : []
+      const warning = !members ? '교직원 명렬을 대조할 수 없습니다.\n' : missing.length
+        ? '교직원 명렬에 없는 교사 '+missing.length+'명 · '+missing.slice(0,8).join(', ')+(missing.length>8?' 외':'')+'\n' : ''
       const confirmed = confirm(
-        `${parsed.title}\n교사 ${parsed.teachers.length}명\n\n이 시간표로 학교 공유 시간표 전체를 교체할까요?`,
+        `${parsed.title}\n교사 ${parsed.teachers.length}명\n${warning}\n이 시간표로 학교 공유 시간표 전체를 교체할까요?`,
       )
       if (!confirmed) return
       const result = await replaceSchoolTimetable(
@@ -358,7 +369,7 @@ export default function TimetableSwapPage() {
           </button>
         </div>
       </header>
-      <SchoolDataStatus resources={["timetable","timetableChanges","timetableOverrides"]} />
+      <SchoolDataStatus resources={["timetable","timetableChanges","timetableOverrides","staffRoster"]} />
 
       {isAdmin && (
         <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 flex gap-3">
@@ -428,10 +439,15 @@ export default function TimetableSwapPage() {
         </div>
       )}
 
-      {viewMode==='exchange' && <>
-        <div className="grid gap-3 md:grid-cols-2"><ExchangeWeekPicker label="내 수업 주" week={ownWeek} today={today} onChange={v=>pickWeek(v,true)} /><ExchangeWeekPicker label="상대 수업 주" week={otherWeek} today={today} onChange={v=>pickWeek(v,false)} /></div>
-        {rawTimetable?.teachers[0]?.datedPlanDays && <TemporaryPlanSummary days={rawTimetable.teachers[0].datedPlanDays} weeks={[ownWeek,otherWeek]} />}
-        {!exchangeReady && <p role="status">{weekError ? '선택한 주의 변경 자료를 확인하지 못했습니다. 새로고침해 주세요.' : '선택한 주의 변경 자료를 확인하고 있습니다.'}{rawTimetable && ' 저장된 시간표를 먼저 표시합니다. 변경 자료가 준비되면 교환 후보가 표시됩니다.'}</p>}
+      {weekly && <>
+        <div className="grid gap-3 md:grid-cols-2">
+          <ExchangeWeekPicker label={exchange ? '내 수업 주' : viewMode==='substitution' ? '대강 수업 주' : '공동 공강 조회 주'} week={ownWeek} today={today} onChange={v=>pickWeek(v,true)} />
+          {exchange ? <ExchangeWeekPicker label="상대 수업 주" week={otherWeek} today={today} onChange={v=>pickWeek(v,false)} />
+            : <p className="self-center text-sm text-slate-600">선택한 주의 교환·대강·당김수업과 임시시간표를 반영합니다. 시간표에 표시된 출장과 수업이 없는 날은 공강에서 제외합니다.</p>}
+        </div>
+        {rawTimetable?.teachers[0]?.datedPlanDays && <TemporaryPlanSummary days={rawTimetable.teachers[0].datedPlanDays} weeks={exchange ? [ownWeek,otherWeek] : [ownWeek]} />}
+        {!weekReady && <p role="status">{weekError ? '선택한 주의 변경 자료를 확인하지 못했습니다. 새로고침해 주세요.' : '선택한 주의 변경 자료를 확인하고 있습니다.'} 변경 자료가 준비되면 후보와 공강을 표시합니다.</p>}
+        {weekReady && (weekError || tableCopy.error) && <p role="alert">최신 자료 확인 실패 · 이전 저장본 기준입니다. 새로고침 후 다시 확인하세요.</p>}
       </>}
       {viewMode !== 'plan' && tableCopy.data === undefined && <p role="status">{tableCopy.error || 'PC에 저장된 교사 시간표를 확인하고 있습니다. 처음 이용할 때는 학교에서 내려받습니다.'}</p>}
       {viewMode !== 'plan' && tableCopy.data === null && (
@@ -461,11 +477,18 @@ export default function TimetableSwapPage() {
       ) : viewMode === 'manager_schedule' ? (
         <TeacherTimetableWorkspace mode="manager" timetable={rawTimetable!} currentTeacherName={loggedInTeacherName.trim()} configured={configured} staffRoster={staffRoster} overrides={timetableOverrides} />
       ) : viewMode === 'common_free' ? (
+        <>
+        {missingFreeTeacher && <p role="alert">선택한 교사 중 새 시간표에서 찾을 수 없는 교사가 있습니다.
+          <button className="btn-secondary ml-2" onClick={()=>setFreeTeacherNames(null)}>교사 다시 선택</button>
+        </p>}
         <CommonFreeTimePanel
           timetable={timetable}
+          dates={left?.dates ?? []}
+          ready={weekReady && !missingFreeTeacher}
           selectedTeacherIndexes={commonFreeTeacherIndexes}
           onChange={setCommonFreeTeacherIndexes}
         />
+        </>
       ) : (
         <>
           <section className="card p-4 flex flex-wrap items-center gap-4">
@@ -514,7 +537,7 @@ export default function TimetableSwapPage() {
           <section className="grid lg:grid-cols-5 gap-3">
             {TIMETABLE_DAYS.map((day, dayIndex) => (
               <div key={day} className="card overflow-hidden">
-                <div className="px-3 py-2 bg-white/5 text-sm font-semibold text-center text-slate-200">{day}요일 {viewMode==='exchange' && left?.dates[dayIndex].slice(5)}</div>
+                <div className="px-3 py-2 bg-white/5 text-sm font-semibold text-center text-slate-200">{day}요일 {left?.dates[dayIndex].slice(5)}</div>
                 <div className="divide-y divide-white/5">
                   {Array.from({ length: PERIODS_PER_DAY }, (_, periodOffset) => {
                     const slotIndex = dayIndex * PERIODS_PER_DAY + periodOffset
@@ -539,7 +562,8 @@ export default function TimetableSwapPage() {
                             })
                             return
                           }
-                          if (!slot.value) return
+                          if (slot.unavailable) { setError(slot.unavailable); return }
+                          if (!slot.value || !weekReady) return
                           if (slot.locked && viewMode === 'exchange') {
                             setError(left?.teachers[teacherIndex].slots[slotIndex].badge || '교환 제한 수업입니다.')
                             return
@@ -559,8 +583,9 @@ export default function TimetableSwapPage() {
                         <span className="text-[10px] text-slate-600 w-4 pt-0.5 flex-shrink-0">{periodOffset + 1}</span>
                         {inlineCandidates.length
                           ? <InlineSwapCandidates timetable={timetable} candidates={inlineCandidates} />
-                          : <SlotContent value={slot.value} locked={slot.locked} substitutionMode={viewMode === 'substitution'} />}
-                        {viewMode==='exchange' && left?.teachers[teacherIndex].slots[slotIndex].badge && <small className="text-[10px]">{left.teachers[teacherIndex].slots[slotIndex].badge}</small>}
+                          : !slot.value && (slot.unavailable || !weekReady) ? <span className="text-xs">{slot.unavailable || '확인 중'}</span>
+                          : <SlotContent value={slot.value} locked={slot.locked} substitutionMode={viewMode === 'substitution' && !slot.unavailable} />}
+                        {(slot.value || !slot.unavailable) && left?.teachers[teacherIndex].slots[slotIndex].badge && <small className="text-[10px]">{left.teachers[teacherIndex].slots[slotIndex].badge}</small>}
                       </button>
                     )
                   })}
@@ -606,7 +631,7 @@ export default function TimetableSwapPage() {
               </p>
             ) : viewMode === 'exchange' && !exchangeReady ? (<p className="text-sm mt-4">변경 자료 확인 후 후보를 표시합니다.</p>) : viewMode === 'exchange' && candidates.length === 0 ? (
               <p className="text-sm text-slate-500 mt-4">서로 공강이고 같은 학급 수업을 담당하는 교환 후보가 없습니다.</p>
-            ) : viewMode === 'substitution' && substitutionCandidates.length === 0 ? (
+            ) : !weekReady ? <p>변경 자료 확인이 필요합니다.</p> : viewMode === 'substitution' && substitutionCandidates.length === 0 ? (
               <p className="text-sm text-slate-500 mt-4">해당 시간에 대강 가능한 공강 교사가 없습니다.</p>
             ) : (
               <div className="grid md:grid-cols-2 gap-3 mt-4">
@@ -655,7 +680,7 @@ export default function TimetableSwapPage() {
                           rows={[
                             ['담당 교과', candidate.teacherSubject || '교과 미등록'],
                             ['대강 수업', oneLine(teacher.slots[selectedSlot].value)],
-                            ['당일 수업', `${slotDay(selectedSlot)}요일 현재 ${dayLoad}시간 · 대강 후 ${dayLoad + 1}시간`],
+                            ['당일 수업', `${slotDate(ownWeek,selectedSlot)} ${slotDay(selectedSlot)}요일 현재 ${dayLoad}시간 · 대강 후 ${dayLoad + 1}시간`],
                           ]}
                         />
                       )
@@ -680,19 +705,22 @@ function TemporaryPlanSummary({ days, weeks }: {days:Record<string,string[][]>; 
 }
 
 function CommonFreeTimePanel({
+  dates, ready,
   timetable,
   selectedTeacherIndexes,
   onChange,
 }: {
   timetable: SchoolTimetable
+  dates: string[]
+  ready: boolean
   selectedTeacherIndexes: number[]
   onChange: (indexes: number[]) => void
 }) {
   const [query, setQuery] = useState('')
   const selectedSet = useMemo(() => new Set(selectedTeacherIndexes), [selectedTeacherIndexes])
   const commonFreeSlots = useMemo(
-    () => findCommonFreeSlots(timetable, selectedTeacherIndexes),
-    [timetable, selectedTeacherIndexes],
+    () => ready ? findCommonFreeSlots(timetable, selectedTeacherIndexes) : [],
+    [ready, timetable, selectedTeacherIndexes],
   )
   const commonFreeSlotSet = useMemo(() => new Set(commonFreeSlots), [commonFreeSlots])
   const filteredTeachers = useMemo(() => {
@@ -783,7 +811,7 @@ function CommonFreeTimePanel({
           <div>
             <h2 className="font-black text-white">공동 공강 결과</h2>
             <p className="mt-1 text-xs font-semibold text-slate-400">
-              {selectedTeacherIndexes.length < 2
+              {!ready ? '주간 자료 확인 전에는 공강을 계산하지 않습니다.' : selectedTeacherIndexes.length < 2
                 ? '교사를 2명 이상 선택하면 결과가 표시됩니다.'
                 : `선택한 ${selectedTeacherIndexes.length}명 모두가 비는 시간은 총 ${commonFreeSlots.length}개입니다.`}
             </p>
@@ -795,7 +823,7 @@ function CommonFreeTimePanel({
           )}
         </div>
 
-        {selectedTeacherIndexes.length >= 2 && (
+        {ready && selectedTeacherIndexes.length >= 2 && (
           <div className="mt-4 grid gap-3 lg:grid-cols-5">
             {TIMETABLE_DAYS.map((day, dayIndex) => {
               const daySlots = Array.from({ length: PERIODS_PER_DAY }, (_, periodOffset) =>
@@ -805,7 +833,7 @@ function CommonFreeTimePanel({
               return (
                 <div key={day} className="overflow-hidden rounded-xl border border-white/10">
                   <div className="flex items-center justify-between bg-white/5 px-3 py-2">
-                    <strong className="text-sm text-slate-100">{day}요일</strong>
+                    <strong className="text-sm text-slate-100">{day}요일 {dates[dayIndex]?.slice(5)}</strong>
                     <span className="text-[10px] font-black text-emerald-300">{freePeriods.length}개</span>
                   </div>
                   <div className="divide-y divide-white/5">
@@ -813,7 +841,8 @@ function CommonFreeTimePanel({
                       const isFree = commonFreeSlotSet.has(slotIndex)
                       const busyTeachers = isFree ? [] : selectedTeacherIndexes
                         .map(index => timetable.teachers[index])
-                        .filter(teacher => teacher?.slots[slotIndex]?.value)
+                        .filter(teacher => teacher.slots[slotIndex]?.value || teacher.slots[slotIndex]?.locked)
+                      const reason = busyTeachers.find(t=>t.slots[slotIndex]?.unavailable)?.slots[slotIndex]?.unavailable
                       return (
                         <div
                           key={slotIndex}
@@ -827,7 +856,7 @@ function CommonFreeTimePanel({
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-black text-slate-400">{periodOffset + 1}교시</span>
                             <span className={clsx('text-[11px] font-black', isFree ? 'text-emerald-300' : 'text-slate-400')}>
-                              {isFree ? '모두 공강' : `${busyTeachers.length}명 수업`}
+                              {isFree ? '모두 공강' : reason || `${busyTeachers.length}명 수업`}
                             </span>
                           </div>
                           {!isFree && (
@@ -845,7 +874,7 @@ function CommonFreeTimePanel({
           </div>
         )}
 
-        {selectedTeacherIndexes.length >= 2 && commonFreeSlots.length === 0 && (
+        {ready && selectedTeacherIndexes.length >= 2 && commonFreeSlots.length === 0 && (
           <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-6 text-center text-sm font-bold text-amber-300">
             선택한 교사 전원이 동시에 공강인 시간이 없습니다.
           </div>

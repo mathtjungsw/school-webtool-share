@@ -71,7 +71,7 @@ function approveCurrentSchoolChange_(body) {
     const row = {};
     headers.forEach((key,i) => { row[key]=values[index][i]; });
     const item = timetableChangeObject_(row);
-    if (item.kind!=='exchange') return respondTimetableChange_(body);
+    if (!['exchange','substitution'].includes(item.kind)) throw Error('수업 변경 종류를 확인하세요.');
     const responder = clean_(body.responderName,30);
     if (!responder || item.targetTeacherName!==responder) throw Error('상대 교사 본인만 응답할 수 있습니다.');
     if (!['pending','held','rejected'].includes(item.status)) throw Error('이미 처리된 요청입니다.');

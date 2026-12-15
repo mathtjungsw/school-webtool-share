@@ -51,8 +51,10 @@ async function checkSharedResources() {
   const versions = {links:'l1', notices:'n1', featureRequests:'f1', committees:'c1'}
   const calls = []
   const exports = {}
+  const validation = {}
+  vm.runInNewContext(compile(read('src/services/schoolDataValidation.ts')), { exports: validation })
   vm.runInNewContext(compile(read('src/services/schoolHub.ts')), {
-    exports, require:()=>({PULLED_LESSONS_2026:[],HELP_CLASS_SCHEDULES:[]}), Date:class extends Date { static now(){return now} },
+    exports, require:name=>name==='./schoolDataValidation'?validation:({PULLED_LESSONS_2026:[],HELP_CLASS_SCHEDULES:[]}), Date:class extends Date { static now(){return now} },
     window:{electron:{
       schoolHubCacheGet:async()=>saved, schoolHubCacheSet:async()=>true,
       canReadStaffViews:async()=>direct,
