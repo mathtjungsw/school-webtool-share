@@ -43,7 +43,7 @@ const NEIS_SYNC_REGISTERED_BY_PROPERTY = 'UNG_NEIS_SYNC_REGISTERED_BY';
 const TIMETABLE_SLOT_COUNT = 35;
 // 모바일 PWA는 전체 학생 자료를 전달하지 않고, 서버에서 해당 교사의 3학년 수강생만
 // 대조한 최소 출결 결과와 아래 공개 일정 시트를 읽기 전용으로 중계합니다.
-const MOBILE_SERVICE_VERSION = 101;
+const MOBILE_SERVICE_VERSION = 102;
 // Keep this restricted mobile map in sync with src/services/specialTimetableDays.ts.
 const MOBILE_SPECIAL_TIMETABLE_DAY_INDEX = {
   '2026-08-11': 0,
@@ -361,6 +361,8 @@ const LEGACY_RELEASE_NOTES = [
 ];
 
 const RELEASE_NOTES = [
+  {key:'server-v102',title:'모바일 일정 글자 크기 조절',body:'모바일 일정과 출결 실험실에서 오른쪽 위 가−와 가+로 글자 크기를 조절할 수 있습니다. 기존 설치 아이콘으로 이용하세요.',date:'2026-12-15'},
+  {key:'v1.1.63',title:'PC v1.1.63 · 맑은 블루와 글자 크기 조절',body:'PC, 위젯, 모바일 일정에 흰 바탕과 파란 상단 메뉴를 적용했습니다. 오른쪽 위 가−와 가+로 글자 크기를 90~130%로 조절할 수 있습니다. 가운데 배율을 누르면 100%로 돌아갑니다. 각 화면은 마지막 설정을 이 기기에 따로 저장합니다.',date:'2026-12-15'},
   {key:'server-v101',title:'출결 마감 및 업무센터',body:'로그인과 교장·교감 보호 메뉴 인증을 15일간 유지합니다. 담임 출결 마감과 개인별 공지 확인을 지원합니다.',date:'2026-12-15'},
   {key:'v1.1.62',title:'PC v1.1.62 · 학번·이름 검색기와 업무센터',body:'학생·학사와 위젯 빠른 도구에서 여러 학생의 학번과 이름을 검색하고 복사할 수 있습니다. PC에서는 엑셀 저장도 지원합니다. PC·모바일에 업무센터와 사용법 검색, 담임 출결 마감을 추가했습니다. 새 로그인과 교장·교감 보호 메뉴 인증은 15일간 유지됩니다.',date:'2026-12-15'},
   {key:'server-v100',title:'주간 대강·공동 공강 및 자료 검증',body:'선택한 주의 시간표로 대강과 공동 공강을 확인하고 대강 요청과 승인 전에 수업 배정을 다시 확인합니다.',date:'2026-12-15'},
