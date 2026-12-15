@@ -1,6 +1,8 @@
+import TextScale from '../../workCenter/TextScale'
 import './widget.css'
 import './widgetCompact.css'
 import './widgetProductivity.css'
+import './widgetBlue.css'
 import { taskNavigationTarget } from '../../services/taskNavigation';
 import {
   useCallback,
@@ -1120,6 +1122,7 @@ export default function WidgetApp() {
       <div className="widget-shell">
         <header className="widget-header drag-region">
           <div className="widget-identity"><b>웅천고 업무도우미</b></div>
+          <TextScale surface="widget" />
           <nav className="no-drag"><WidgetCloseButton /></nav>
         </header>
         {needsLogin ? (
@@ -1325,6 +1328,7 @@ export default function WidgetApp() {
             <b>{auth.teacherName} 선생님</b>
             <small>· {format(now, "M월 d일(EEE) HH:mm", { locale: ko })}</small>
           </div>
+          <TextScale surface="widget" />
           <nav className="no-drag">
             <button title={settings.pinned ? "항상 위에 표시 해제" : "항상 위에 표시"} onClick={() => void applySettings({ pinned: !settings.pinned })}>
               {settings.pinned ? <Pin size={15} /> : <PinOff size={15} />}

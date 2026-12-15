@@ -5,6 +5,7 @@ import { Component, type ReactNode, lazy, Suspense, useEffect, useMemo, useRef, 
 import { AnimatePresence, motion } from 'framer-motion'
 import { KeyRound, ShieldCheck, X } from 'lucide-react'
 import TitleBar from './TitleBar'
+import UpdateStatus from './UpdateStatus'
 import Sidebar from './Sidebar'
 import LogPanel from './LogPanel'
 import WorkAssistantSearch from './WorkAssistantSearch'
@@ -294,6 +295,7 @@ export default function Layout() {
         onOpenAssistant={() => setAssistantOpen(true)}
         logErrorCount={logErrorCount}
       />
+      <div className="max-h-[45vh] shrink-0 overflow-y-auto empty:hidden"><UpdateStatus /></div>
       <div className="flex flex-1 min-h-0">
         <Sidebar
           currentPage={page}

@@ -80,7 +80,7 @@ export function TodayBriefingWidget({
 
   return (
     <section
-      className="card mb-4 overflow-hidden border-sky-300/60 bg-white/85 p-0 dark:border-sky-500/20 dark:bg-surface-900/85"
+      className="uc-brief card mb-4 overflow-hidden border-sky-300/60 bg-white/85 p-0 dark:border-sky-500/20 dark:bg-surface-900/85"
       aria-label="오늘 브리핑"
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-white/10">
@@ -137,7 +137,7 @@ export function TodayBriefingWidget({
       </div>
 
       {visible.length > 0 ? (
-        <div className="grid gap-px bg-slate-200 sm:grid-cols-2 xl:grid-cols-3 dark:bg-white/10">
+        <div className="grid gap-px bg-white sm:grid-cols-2 xl:grid-cols-3 dark:bg-white/10">
           {visible.map((item) => {
             const style = KIND_STYLE[item.kind];
             const Icon = style.icon;

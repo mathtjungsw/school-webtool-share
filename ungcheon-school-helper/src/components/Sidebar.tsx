@@ -54,11 +54,11 @@ export default function Sidebar({
         title={!expanded ? item.label : undefined}
         className={clsx(
           'relative mx-1.5 flex h-9 w-[calc(100%-0.75rem)] items-center rounded-xl px-3 text-left transition-colors',
-          active ? 'bg-amber-400/20 text-white' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5',
+          active ? 'bg-blue-50 text-blue-800' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5',
         )}
       >
-        {active && <span className="absolute left-0 h-5 w-1 rounded-r-full bg-amber-500" />}
-        <Icon size={16} aria-hidden="true" className={clsx('shrink-0', active && 'text-amber-500')} />
+        {active && <span className="absolute left-0 h-5 w-1 rounded-r-full bg-blue-600" />}
+        <Icon size={16} aria-hidden="true" className={clsx('shrink-0', active && 'text-blue-700')} />
         {expanded && <span className="ml-2.5 truncate text-sm">{item.label}</span>}
       </button>
     )
@@ -86,7 +86,7 @@ export default function Sidebar({
             onClick={toggleExpandedPinned}
             aria-label={expandedPinned ? '메뉴 펼침 고정 해제' : '메뉴 펼침 고정'}
             aria-pressed={expandedPinned}
-            className="ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-amber-100"
+            className="ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-blue-50"
           >
             {expandedPinned ? <Pin size={15} /> : <PinOff size={15} />}
           </button>
@@ -101,13 +101,13 @@ export default function Sidebar({
           {expanded && <h2 className="px-4 pb-1 text-xs font-bold text-slate-600">내 바로가기</h2>}
           {(showingAll ? shortcuts : shortcuts.slice(0, SHORTCUT_LIMIT)).map(item => itemButton(item))}
           {expanded && !shortcuts.length && (
-            <button type="button" onClick={() => onNavigate('feature_catalog')} className="mx-3 rounded-lg px-2 py-1.5 text-xs text-slate-600 hover:bg-amber-100">
+            <button type="button" onClick={() => onNavigate('feature_catalog')} className="mx-3 rounded-lg px-2 py-1.5 text-xs text-slate-600 hover:bg-blue-50">
               전체 메뉴에서 추가
             </button>
           )}
           {expanded && shortcuts.length > SHORTCUT_LIMIT && (
             <button type="button" onClick={() => setShowAll(previous => !previous)} aria-expanded={showingAll}
-              className="mx-3 flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-amber-100">
+              className="mx-3 flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-blue-50">
               <ChevronDown size={14} className={showingAll ? 'rotate-180' : ''} />
               {showingAll ? '바로가기 접기' : '바로가기 더 보기'}
             </button>
@@ -117,7 +117,7 @@ export default function Sidebar({
         <section aria-label="웅천고 도우미 실험실" className="mt-3 border-t border-slate-200/60 pt-2">
           <button type="button" onClick={() => setLabOpen(open => !open)} aria-label="웅천고 도우미 실험실"
             aria-expanded={labOpen} aria-controls="attendance-lab-menu" title={expanded ? undefined : '웅천고 도우미 실험실'}
-            className="mx-1.5 flex h-9 w-[calc(100%-0.75rem)] items-center gap-2 rounded-xl px-3 text-left text-slate-700 hover:bg-amber-100">
+            className="mx-1.5 flex h-9 w-[calc(100%-0.75rem)] items-center gap-2 rounded-xl px-3 text-left text-slate-700 hover:bg-blue-50">
             <FlaskConical size={16} aria-hidden="true" className="shrink-0" />
             {expanded && <><span className="flex-1 whitespace-nowrap text-xs font-bold">웅천고 도우미 실험실</span>
               <ChevronDown size={14} aria-hidden="true" className={clsx('shrink-0', !labOpen && '-rotate-90')} /></>}

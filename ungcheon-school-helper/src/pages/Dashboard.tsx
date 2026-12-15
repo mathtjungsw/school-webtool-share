@@ -860,7 +860,7 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
       <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">
-            🏫 {config.schoolName ?? '학교를 설정하세요'} NEIS 대시보드
+            {config.schoolName ?? '학교를 설정하세요'} 대시보드
           </h1>
           <p className="text-slate-400 text-sm mt-0.5">
             {format(new Date(selectedDate), 'yyyy년 M월 d일 (EEE)', { locale: ko })}
@@ -1233,11 +1233,11 @@ function TwoWeekScheduleCalendar({
       <div className="space-y-3">
         {weeks.map((week, weekIndex) => (
           <div key={format(week[0], 'yyyyMMdd')} className="overflow-hidden rounded-xl border border-white/10 bg-white/5">
-            <div className={clsx('flex items-center justify-between border-b px-3 py-2', weekIndex === 0 ? 'border-amber-400/20 bg-amber-400/10' : 'border-sky-400/15 bg-sky-400/5')}>
-              <p className={clsx('text-[11px] font-black', weekIndex === 0 ? 'text-amber-300' : 'text-sky-300')}>{weekIndex === 0 ? '이번 주' : '다음 주'}</p>
+            <div className={clsx('flex items-center justify-between border-b px-3 py-2', weekIndex === 0 ? 'border-blue-200 bg-blue-50' : 'border-sky-400/15 bg-sky-400/5')}>
+              <p className={clsx('text-[11px] font-black', weekIndex === 0 ? 'text-blue-800' : 'text-sky-300')}>{weekIndex === 0 ? '이번 주' : '다음 주'}</p>
               <p className="text-[10px] text-slate-500">{format(week[0], 'M월 d일')} – {format(week[6], 'M월 d일')}</p>
             </div>
-            <div className="grid grid-cols-7 gap-px bg-white/5">
+            <div className="uc-week-grid grid grid-cols-7 gap-px bg-white/5">
               {week.map((day, dayIndex) => {
                 const ymd = format(day, 'yyyyMMdd')
                 const dateValue = format(day, 'yyyy-MM-dd')
@@ -1259,7 +1259,7 @@ function TwoWeekScheduleCalendar({
                   >
                     <div className="mb-2 flex items-center justify-between gap-1">
                       <span className={clsx('text-[9px] font-semibold', dayIndex === 0 ? 'text-rose-400' : dayIndex === 6 ? 'text-sky-400' : 'text-slate-500')}>{format(day, 'EEE', { locale: ko })}</span>
-                      <span className={clsx('grid h-6 w-6 place-items-center rounded-full text-[11px] font-black', isTodayCell ? 'bg-amber-400 text-slate-950' : dayIndex === 0 ? 'text-rose-300' : dayIndex === 6 ? 'text-sky-300' : 'text-slate-200')}>{format(day, 'd')}</span>
+                      <span className={clsx('grid h-6 w-6 place-items-center rounded-full text-[11px] font-black', isTodayCell ? 'uc-current-day bg-blue-700 text-white' : dayIndex === 0 ? 'text-rose-300' : dayIndex === 6 ? 'text-sky-300' : 'text-slate-200')}>{format(day, 'd')}</span>
                     </div>
                     <div className="space-y-1">
                       {dayEvents.map((event, index) => (

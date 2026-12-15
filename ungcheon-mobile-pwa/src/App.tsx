@@ -1,3 +1,4 @@
+import TextScale from './shared/workCenter/TextScale'
 'use client'
 
 import { lazy, Suspense, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -223,6 +224,7 @@ export function Login({ onLogin, notice = '' }: { onLogin: (name: string, passwo
     try { const next = await onLogin(name, password); if (next) setError(next) } finally { setLoading(false) }
   }
   return <main className="login-shell">
+    <div className="mobile-login-scale"><TextScale surface="mobile" /></div>
     <section className="login-card">
       <div className="school-mark"><img className="school-logo" src="./icon-192.png" alt="웅천고등학교 로고" /></div>
       <p className="eyebrow">UNG CHEON HIGH SCHOOL</p>
@@ -231,7 +233,7 @@ export function Login({ onLogin, notice = '' }: { onLogin: (name: string, passwo
       <div className="security-note"><strong>교직원 확인 안내</strong><p>교직원 명렬에 등록된 이름과 학교 공통 비밀번호를 함께 확인합니다. 공용 기기에서는 사용하지 마세요.</p></div>
       <form onSubmit={submit}>
         <label><span><UserRound size={15} /> 교직원 이름</span><input autoFocus autoComplete="name" maxLength={20} value={name} onChange={event => setName(event.target.value)} placeholder="이름을 직접 입력하세요" /></label>
-        <div className="password-field"><label htmlFor="shared-password"><span><LockKeyhole size={15} /> 공통 비밀번호</span></label><div className="password-input-wrap"><input id="shared-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" maxLength={40} value={password} onChange={event => setPassword(event.target.value)} placeholder="공통 비밀번호를 입력하세요" /><button type="button" className="password-toggle" aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보이기'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}<span>{showPassword ? '숨기기' : '보기'}</span></button></div></div>
+        <div className="password-field"><label htmlFor="shared-password"><span><LockKeyhole size={15} /> 공통 비밀번호</span></label><div className="password-input-wrap"><input id="shared-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" maxLength={40} value={password} onChange={event => setPassword(event.target.value)} placeholder="공통 비밀번호 입력" /><button type="button" className="password-toggle" aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보이기'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}<span>{showPassword ? '숨기기' : '보기'}</span></button></div></div>
         {(error || notice) && <p className="form-error" role="alert">{error || notice}</p>}
         <button className="primary-button" disabled={loading || !name.trim() || !password}>{loading ? '로그인 확인 중…' : <>내 일정 확인 <ChevronRight size={18} /></>}</button>
       </form>
@@ -692,6 +694,7 @@ export default function App() {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand-lockup"><span><img className="school-logo" src="./icon-192.png" alt="웅천고등학교 로고" /></span><div><p>웅천고등학교</p><strong>모바일 일정</strong></div></div>
+      <TextScale surface="mobile" />
       <div className="header-actions"><a href="./ungcheon-mobile-install-guide.pdf" target="_blank" rel="noreferrer" aria-label="홈 화면 설치 안내서"><Download /></a><button aria-label="테마 전환" onClick={() => setTheme(value => value === 'light' ? 'dark' : 'light')}>{theme === 'light' ? <Moon /> : <Sun />}</button><button aria-label="로그아웃" onClick={logout}><LogOut /></button></div>
     </header>
     {(import.meta.env.MODE === 'preview' || typeof window !== 'undefined' && ['ungcheon-school-helper-mobile.web.app', 'ungcheon-school-helper-mobile.firebaseapp.com'].includes(window.location.hostname)) &&

@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import './styles/globals.css'
+import './styles/clearBlue.css'
 import { logger } from './utils/logger'
 import { enableZeroReplacement } from './utils/zeroNumberInput'
 

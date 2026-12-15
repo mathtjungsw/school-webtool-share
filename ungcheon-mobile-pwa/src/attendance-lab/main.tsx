@@ -1,3 +1,4 @@
+import TextScale from '../shared/workCenter/TextScale'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { DailyReview, schoolPeriod, visibleStudents } from './DailyReview'
 import { SESSION_KEY, readStoredSession } from '../session'
@@ -619,7 +620,7 @@ function App() {
   const [opened, setOpened] = useState(desktop || currentLesson)
   const token = useAttendanceToken(desktop)
   return <main className="lab-shell">
-    {!desktop && <a className="lab-back" href="./"><ArrowLeft size={16} /> 모바일 일정</a>}
+    {!desktop && <div className="lab-toolbar"><a className="lab-back" href="./"><ArrowLeft size={16} /> 모바일 일정</a><TextScale surface="mobile" /></div>}
     <header className="lab-header">
       <div className="lab-brand"><FlaskConical size={17} />{opened ? <button type="button" onClick={() => setOpened(false)}>웅천고 도우미 실험실</button> : <span>웅천고 도우미 실험실</span>}</div>
       <h1>{opened ? '수업 출결' : '실험실'}</h1>

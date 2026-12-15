@@ -1,0 +1,52 @@
+/* Keep the controls operable even at the largest type setting. */
+.uc-text-scale {
+  --uc-text-scale: 1;
+  flex: none;
+  display: inline-flex;
+  align-items: stretch;
+  background: #fff;
+  border: 1px solid #cbd8e9;
+  border-radius: 7px;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.uc-text-scale.uc-text-scale button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  height: 32px;
+  width: 38px;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  font-family: Arial, 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  color: #123663;
+  touch-action: manipulation;
+}
+.uc-text-scale.uc-text-scale button:nth-child(2) {
+  color: #0056b8;
+  width: 51px;
+  background: #f0f7ff;
+  border-inline: 1px solid #d0e2f8;
+}
+.uc-text-scale.uc-text-scale button:last-child { font-size: 16px; }
+.uc-text-scale.uc-text-scale button:hover:not(:disabled) { background: #dbeeff; }
+.uc-text-scale.uc-text-scale button:focus-visible { outline: 2px solid #0056b8; outline-offset: -3px; }
+.uc-text-scale.uc-text-scale button:disabled { color: #8794a5; cursor: default; }
+.uc-scale-widget.uc-scale-widget button { width: 28px; height: 25px; font-size: 11px; }
+.uc-scale-widget.uc-scale-widget button:last-child { font-size: 13px; }
+.uc-scale-widget.uc-scale-widget button:nth-child(2) { width: 39px; }
+.uc-scale-mobile.uc-scale-mobile button { width: 34px; height: 34px; }
+.uc-scale-mobile.uc-scale-mobile button:nth-child(2) { width: 46px; }
+@media print {
+  :root { --uc-text-scale: 1 !important; }
+  .uc-text-scale { display: none !important; }
+}

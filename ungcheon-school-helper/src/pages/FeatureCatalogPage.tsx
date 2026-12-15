@@ -57,7 +57,7 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
     const label = added ? `${item.label} 바로가기에서 빼기` : `${item.label} 내 바로가기에 추가`
     return <button type="button" aria-label={label} title={label} aria-pressed={added} disabled={!canEdit}
       onClick={() => onToggleShortcut(item.id)}
-      className={clsx('grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 hover:bg-amber-50 disabled:opacity-50',
+      className={clsx('grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 hover:bg-blue-50 disabled:opacity-50',
         added ? 'bg-amber-50 text-amber-800' : 'bg-white text-slate-600')}>
       <Star size={16} aria-hidden="true" fill={added ? 'currentColor' : 'none'} />
     </button>
@@ -95,7 +95,7 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
         {[{ id: '', label: '전체' }, ...groups].map(group => (
           <button key={group.id} type="button" onClick={() => setSelectedGroup(group.id)} aria-pressed={selectedGroup === group.id}
             className={clsx('rounded-full border px-3 py-1.5 text-sm font-semibold',
-              selectedGroup === group.id ? 'border-amber-300 bg-amber-100 text-amber-950' : 'border-slate-200 bg-white text-slate-600 hover:bg-amber-50')}>
+              selectedGroup === group.id ? 'border-blue-300 bg-blue-100 text-blue-950' : 'border-slate-200 bg-white text-slate-600 hover:bg-blue-50')}>
             {group.label}
           </button>
         ))}
@@ -118,7 +118,7 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
                       <p className="mb-3 mt-1.5 flex-1 break-keep text-sm leading-6 text-slate-600">{item.description}</p>
                       <div className="flex items-center justify-between gap-2">
                         <button type="button" onClick={() => onNavigate(item.id)} aria-label={`${item.label} 열기`}
-                          className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-sm font-bold text-amber-900 hover:bg-amber-50">
+                          className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-sm font-bold text-amber-900 hover:bg-blue-50">
                           열기 <ArrowUpRight size={15} aria-hidden="true" />
                         </button>
                         {shortcutButton(item)}
@@ -142,7 +142,7 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
                   onClick={() => {
                     if (!needles.length) setOpenGroups(values => values.includes(group.id) ? values.filter(id => id !== group.id) : [...values, group.id])
                   }}
-                  className="flex min-h-12 w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-bold text-slate-900 hover:bg-amber-50">
+                  className="flex min-h-12 w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-bold text-slate-900 hover:bg-blue-50">
                   <ChevronDown size={16} aria-hidden="true" className={!open ? '-rotate-90' : ''} />
                   <span>{group.label}</span><span className="ml-auto text-xs font-medium text-slate-600">{group.entries.length}개</span>
                 </button>
@@ -151,7 +151,7 @@ export default function FeatureCatalogPage({ mode, items, shortcuts, canEdit, on
                 {group.entries.map(item => {
                   const Icon = item.icon
                   return <li key={item.id} className="flex items-center gap-2 px-4 py-2">
-                    <button type="button" onClick={() => onNavigate(item.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-amber-50">
+                    <button type="button" onClick={() => onNavigate(item.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-blue-50">
                       <Icon size={16} aria-hidden="true" className="shrink-0 text-slate-500" /> {item.label}
                     </button>
                     {shortcutButton(item)}

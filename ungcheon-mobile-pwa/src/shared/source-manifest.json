@@ -7,7 +7,19 @@
     },
     "workCenter/center.css": {
       "source": "src/workCenter/center.css",
-      "sha256": "73a3a5d03b8d4bec18bec05ea99d4c04ca32e7d96fe839db9571fee7b11f53e0"
+      "sha256": "4c4ef1940d8a955844906256156479dbbd1761b9e06a4db69b0d17967c81d3bf"
+    },
+    "workCenter/TextScale.tsx": {
+      "source": "src/workCenter/TextScale.tsx",
+      "sha256": "115aacc1bb5c210b07370964adc86bf64cad3701b238cf4ab800f3db3d4403ef"
+    },
+    "workCenter/textScale.css": {
+      "source": "src/workCenter/textScale.css",
+      "sha256": "e6e042c7f7bbab212cc594ca48a35a94fcbea84b88f54721ff015c7ca7a2ae8a"
+    },
+    "workCenter/scaleType.cjs": {
+      "source": "src/workCenter/scaleType.cjs",
+      "sha256": "c972a6ef0664ad92873735d0260fb2b0816009752470f9db9362089f552a7fb2"
     },
     "workCenter/guides.json": {
       "source": "src/workCenter/guides.json",

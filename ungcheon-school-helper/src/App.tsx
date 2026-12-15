@@ -1,3 +1,4 @@
+import TextScale from './workCenter/TextScale'
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
 import { useAppStore } from './stores/appStore'
@@ -85,7 +86,9 @@ export default function App() {
   if (!ready || !authenticated) {
     return (
       <div className="flex h-screen flex-col bg-surface-950">
-        <header className="app-titlebar drag-region flex h-10 shrink-0 items-center justify-end border-b px-2">
+        <header className="app-titlebar app-login-bar drag-region flex shrink-0 items-center gap-4 border-b px-4">
+          <b className="mr-auto">웅천고 업무도우미</b>
+          <TextScale surface="pc" />
           <button
             type="button"
             title="프로그램 종료"
@@ -107,7 +110,6 @@ export default function App() {
   return (
     <>
       <Layout key={viewer} />
-      <div className="fixed top-9 right-4 z-[95] max-w-xl"><UpdateStatus /></div>
       <NoticeModal />
     </>
   )

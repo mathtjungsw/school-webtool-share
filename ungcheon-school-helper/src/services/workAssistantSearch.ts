@@ -110,6 +110,12 @@ const DETAILED_WORK_ASSISTANT_ENTRIES: WorkAssistantEntry[] = [
     reference: { standardDate: '2026학년도', source: '경상남도교육청 학교업무 도움자료', verifiedAt: '2026-08-26' },
   },
   {
+    id: 'text-scale', title: '글자 크기 조절', page: 'dashboard', category: '설정·도움말',
+    summary: 'PC, 위젯, 모바일에서 오른쪽 위의 글자 크기 버튼으로 90%부터 130%까지 조절합니다.',
+    steps: ['가+를 누르면 글자가 커지고 가−를 누르면 작아집니다.', '가운데 배율을 누르면 100%로 돌아갑니다.', '마지막 배율은 기기에서 PC 본창, 위젯, 모바일별로 기억합니다.'],
+    keywords: ['글씨 확대', '글자 크기', '화면 확대', '글씨 작게', '글자 크게', '배율', '돋보기'],
+  },
+  {
     id: 'desktop-mini-widget', title: '바탕화면 미니 대시보드', page: 'mini_widget', category: '설정·도움말',
     summary: '한 줄 시간표와 시간이 정해진 일정을 나란히 보고, 기능별 접기 버튼으로 한 줄 요약을 남깁니다. 메모·도구·뽑은 카드는 접었다 펼쳐도 유지되며 접힘 상태는 이 PC에 저장됩니다.',
     steps: [

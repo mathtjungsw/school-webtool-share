@@ -1,0 +1,94 @@
+/* The window controls keep a fixed footprint even at 130%. Popovers use the page theme. */
+html[data-theme="light"] .app-titlebar {
+  position: relative;
+  z-index: 35;
+  min-height: 58px;
+  background: linear-gradient(100deg,#0056b8,#0071d2);
+  color: white;
+  gap: 12px;
+  padding-block: 8px;
+}
+.app-main-bar { display: grid; grid-template-columns: auto minmax(0,1fr) auto; }
+.app-titlebar .uc-brand { white-space: nowrap; }
+.uc-brand .school-logo-shell { width: 32px; height: 32px; border-color: transparent; }
+.uc-brand > span:nth-child(3) { font-size: 17px; letter-spacing: -.04em; }
+.uc-brand > span:last-child:not(:nth-child(3)) { font-size: 11px; }
+.uc-navigation { flex-wrap: wrap; row-gap: 5px; }
+.uc-window, .uc-navigation > button, .uc-navigation > .relative > button { white-space: nowrap; }
+.uc-window > .uc-text-scale { margin-right: 7px; }
+.uc-navigation > button, .uc-navigation > .relative > button, .uc-window > button {
+  font-size: 13px;
+  padding: 6px 8px;
+  min-height: 32px;
+  font-weight: 600;
+}
+.uc-navigation > button > svg, .uc-window > button > svg { width: 15px; height: 15px; }
+html[data-theme="light"] .app-titlebar :is(.uc-brand > span, .uc-brand > button, .uc-navigation > button,
+ .uc-navigation > .relative > button, .uc-window > button, .uc-window > span:not(.uc-text-scale)),
+html[data-theme="light"] .app-login-bar > button { color: white !important; }
+html[data-theme="light"] .app-titlebar .uc-navigation > button.uc-search {
+  color: #153c68 !important;
+  background: #fff !important;
+  border-color: transparent !important;
+}
+html[data-theme="light"] .uc-navigation .uc-search kbd { color: #365277 !important; background: #eef5ff; font-size: 11px; }
+html[data-theme="light"] .app-titlebar :is(.uc-selected,.uc-navigation > button:not(.uc-search):hover,.uc-window > button:hover) {
+  background-color: #004895 !important;
+}
+.uc-window > .window-button { display: grid; place-items: center; }
+.uc-login { background: linear-gradient(175deg, #fff 30%, #edf5ff); }
+.uc-login > section { background: white; border: 1px solid #d9e3f0; border-radius: 16px; box-shadow: 0 12px 46px #1a508412; }
+.uc-login > section > div:first-child { box-shadow: none; }
+.uc-login .input-field { min-height: 46px; border: 1px solid #bdcadb !important; }
+.uc-login .btn-primary { min-height: 48px; font-size: 16px; }
+.app-sidebar button[aria-current=page] { background: #e3f2ff; font-weight: 700; }
+html[data-theme="light"] .app-sidebar button[aria-current=page] :is(span,svg) { color: #0056b8 !important; }
+.app-sidebar button[aria-label] { min-height: 40px; border-radius: 7px; }
+.app-sidebar button[aria-label] .text-sm { font-size: 15px; }
+.app-main-surface .card { box-shadow: 0 2px 6px rgb(15 55 99 / 4%); }
+html[data-theme="light"] .app-main-surface .uc-current-day { color: #fff !important; background: #0065cb !important; }
+html[data-theme="light"] .app-main-surface .uc-brief { background: white; border-color: #cce2fa; }
+.uc-brief > div:first-child {
+  background: url('../assets/brief-school.svg') no-repeat right 205px bottom / auto 95%, linear-gradient(105deg,#f0f8ff,#ddf1ff);
+  min-height: 82px;
+  padding-inline: 20px;
+}
+.uc-brief > div:first-child > div:first-child { max-width: calc(100% - 440px); }
+.uc-brief > div:first-child > div:last-child { margin-left: auto; font-size: 12px; }
+.uc-brief > div:first-child p:first-child { font-size: 16px; }
+html[data-theme="light"] .uc-brief > div:first-child p:nth-child(2) { font-size: 17px; color: #0056b8 !important; }
+.uc-brief [role=tablist] button { font-size: 13px; }
+.uc-brief .truncate { line-height: 1.45; }
+.uc-brief > div:last-child .truncate { font-size: 13px; }
+.app-main-surface .page-title { font-size: 24px; }
+.app-main-surface .page-subtitle { font-size: 15px; }
+@media (max-width: 1670px) {
+  .uc-brand > span:nth-child(4), .uc-navigation kbd { display: none; }
+  .uc-navigation > button, .uc-navigation > .relative > button, .uc-window > button { padding-inline: 5px; }
+}
+@media (max-width: 1400px) {
+  .app-main-bar { grid-template-columns: 1fr auto; }
+  .app-main-bar .uc-navigation { grid-row: 2; grid-column: 1 / -1; }
+  html[data-theme="light"] .app-main-bar { row-gap: 5px; }
+  .uc-brief > div:first-child { background-image: linear-gradient(105deg,#f0f8ff,#ddf1ff); background-size: cover; }
+  .uc-brief > div:first-child > div:first-child { max-width: none; }
+}
+@media (max-width: 1670px) {
+  html:is([data-font-size='110'],[data-font-size='120'],[data-font-size='130']) .app-main-bar { grid-template-columns: 1fr auto; row-gap: 5px; }
+  html:is([data-font-size='110'],[data-font-size='120'],[data-font-size='130']) .uc-navigation { grid-row: 2; grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .uc-window { flex-wrap: wrap; }
+  .uc-brand > span:nth-child(3) { font-size: 14px; }
+}
+@media print { .app-titlebar { display: none !important; } }
+
+[data-active-page=dashboard] .app-main-surface h1 { font-size: 24px; }
+[data-active-page=dashboard] .app-main-surface :is([class~='text-[9px]'],[class~='text-[10px]']) { font-size: 11.5px; }
+[data-active-page=dashboard] .app-main-surface [class~='text-[11px]'] { font-size: 12px; }
+html[data-theme=light] .uc-week-grid { background-color: #dbe5f2 !important; }
+html[data-theme=light] .uc-week-grid > button { background-color: #fff !important; }
+html[data-theme=light] .uc-week-grid > button:hover { background-color: #f1f8ff !important; }
+html[data-theme=light] .uc-week-grid > button.ring-2 { background-color: #e2f2ff !important; --tw-ring-color: #529cec; }
+html[data-theme=light] .uc-week-grid > button { display: flex; flex-direction: column; }
+.uc-week-grid > button > div { width: 100%; }

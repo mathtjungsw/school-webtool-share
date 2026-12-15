@@ -22,7 +22,7 @@ export default function PilotLogin() {
   }
 
   return (
-    <main className="grid flex-1 place-items-center p-5">
+    <main className="uc-login grid flex-1 place-items-center p-5">
       <section className="w-full max-w-md rounded-3xl border border-amber-400/20 bg-surface-900 p-8 shadow-2xl">
         <div className="mx-auto mb-5 h-20 w-20 rounded-2xl bg-white p-2 shadow-lg">
           <img src={schoolLogo} alt="웅천고등학교" className="h-full w-full object-contain" />

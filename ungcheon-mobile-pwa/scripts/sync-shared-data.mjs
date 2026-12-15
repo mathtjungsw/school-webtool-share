@@ -8,7 +8,7 @@ const desktop = path.resolve(root, '../ungcheon-school-helper')
 const output = path.join(root, 'src/shared')
 const manifestPath = path.join(output, 'source-manifest.json')
 const files = [
-  ...['Center.tsx','center.css','guides.json','types.ts'].map(file=>['src/workCenter/'+file,'workCenter/'+file]),
+  ...['Center.tsx','center.css','TextScale.tsx','textScale.css','scaleType.cjs','guides.json','types.ts'].map(file=>['src/workCenter/'+file,'workCenter/'+file]),
   ['src/services/ungcheonSchedule.ts', 'ungcheonSchedule.ts'],
   ['src/services/specialTimetableDays.ts', 'specialTimetableDays.ts'],
 ]
