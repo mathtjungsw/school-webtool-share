@@ -49,7 +49,7 @@ interface AppState {
   clearLogs: () => void
 
   saveConfig: (patch: Partial<AppConfig>) => Promise<void>
-  loadConfig: () => Promise<void>
+  loadConfig: (teacherName: string, current: () => boolean) => Promise<void>
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -123,7 +123,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ config: newCfg })
   },
 
-  loadConfig: async () => {
+  loadConfig: async (teacherName, current) => {
     if (!window.electron) {
       set({ isConfigLoaded: true })
       return
@@ -131,12 +131,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     // electron-store의 dot-notation은 중첩 객체로 저장됨:
     // store.set('config.grade', '1') → { config: { grade: '1' } }
     // 따라서 store.store를 flat하게 순회하면 'config' 키 하나만 나옴 → 직접 꺼내야 함
-    // Do not migrate/write default settings before server authentication.
-    if (window.preview && !(await window.preview.auth('snapshot')).authenticated) {
-      set({ isConfigLoaded: true })
-      return
-    }
-    const all = (await window.electron.configGetAll()) as Record<string, unknown>
+    // Only authStore calls this after a successful restore or login.
+    const [all, apiKeys] = await Promise.all([window.electron.configGetAll(), window.electron.apiKeyGetAll()])
+    if (!current()) return
     const nested = ((all as Record<string, unknown>).config ?? {}) as Record<string, unknown>
     // dashboard.*는 메인 프로세스의 허용된 설정 영역이다.
     // 1.0.41의 migrations.* 키는 보안 화이트리스트에 없어 시작 중 저장 예외를 일으켰다.
@@ -145,11 +142,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const applyPeriod7Correction = migrations.period7TimeCorrectionV1 !== true
 
     // API 키는 safeStorage에서 별도 로드 (없으면 기존 plain 값 유지 — 마이그레이션)
-    const apiKeys = await window.electron.apiKeyGetAll()
     const cfg: AppConfig = {
       ...UNGCHEON_DEFAULT_CONFIG,
       ...nested,
       ...apiKeys,
+      teacherName,
       schoolHubUrl: UNGCHEON_DEFAULT_CONFIG.schoolHubUrl,
     } as AppConfig
     // 이전 버전의 auto/dark 설정은 다른 환경설정을 건드리지 않고 light로만 이전한다.
@@ -162,6 +159,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ config: cfg, isConfigLoaded: true })
 
     const patch: Record<string, unknown> = {}
+    if (nested.teacherName !== teacherName) patch['config.teacherName'] = teacherName
     // 최초 실행 시 웅천고 기본값을 사용자 데이터 폴더에 저장한다.
     if (!nested.schoolCode) {
       for (const [key, value] of Object.entries(UNGCHEON_DEFAULT_CONFIG)) {
@@ -183,12 +181,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       patch['dashboard.period7TimeCorrectionV1'] = true
     }
     if (Object.keys(patch).length > 0) {
-      try {
-        await window.electron.configSetMany(patch)
-      } catch (error) {
+      void window.electron.configSetMany(patch).catch(error => {
         // 설정 이전 기록 저장에 실패해도 로그인 초기화와 앱 시작을 막지 않는다.
         get().addLog('warn', `초기 설정 저장을 건너뜁니다: ${error instanceof Error ? error.message : String(error)}`, '설정')
-      }
+      })
     }
   },
 }))

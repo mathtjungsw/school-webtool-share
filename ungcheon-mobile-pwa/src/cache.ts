@@ -21,7 +21,8 @@ function deleteLegacyCache() {
 }
 
 async function openDb() {
-  await deleteLegacyCache()
+  // v1 and v2 are separate databases. A blocked v1 deletion must not delay today's v2 read.
+  void deleteLegacyCache()
   return new Promise<IDBDatabase>((resolve, reject) => {
     let settled = false
     const fail = () => { if (!settled) { settled = true; clearTimeout(timeout); reject(new Error('기기 저장소를 열 수 없습니다.')) } }
@@ -71,14 +72,41 @@ async function userKey(name: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function readUserCache(name: string, scope = ''): Promise<DashboardPayload | null> {
-  let db: IDBDatabase | undefined
+// The daily, weekly, personal and fortnight views start together. Share the
+// connection and pending wipe, never the payload or a later login's connection.
+async function startRead(name: string) {
+  const db = await openDb()
   try {
-    db = await openDb()
     const key = await userKey(name)
-    await cleanupPending(db,key)
-    return (await transact<DashboardPayload | undefined>(db, 'readonly', store => store.get(scope ? key + ':' + scope : key))) ?? null
-  } catch { return null } finally { db?.close() }
+    await cleanupPending(db, key)
+    return { db, key }
+  } catch (error) { db.close(); throw error }
+}
+const readers = new Map<string, { generation: number; count: number; ready: ReturnType<typeof startRead> }>()
+
+export async function readUserCache(name: string, scope = ''): Promise<DashboardPayload | null> {
+  const owner = name.trim()
+  const generation = userGenerations.get(owner) ?? 0
+  const current = () => generation === (userGenerations.get(owner) ?? 0)
+  let group = readers.get(owner)
+  if (!group || group.generation !== generation) {
+    group = { generation, count: 0, ready: startRead(owner) }
+    readers.set(owner, group)
+  }
+  group.count++
+  let connection: IDBDatabase | undefined
+  try {
+    const { db, key } = await group.ready
+    connection = db
+    if (!current()) return null
+    const value = await transact<DashboardPayload | undefined>(db, 'readonly', store => store.get(scope ? key + ':' + scope : key))
+    return current() ? value ?? null : null
+  } catch { return null } finally {
+    if (--group.count === 0) {
+      if (readers.get(owner) === group) readers.delete(owner)
+      connection?.close()
+    }
+  }
 }
 
 function transact<T>(db: IDBDatabase, mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>) {

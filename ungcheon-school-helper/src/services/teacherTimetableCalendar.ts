@@ -141,7 +141,7 @@ function clearLesson(lessons: CompositeLesson[], period: number, source: Composi
 }
 
 export function buildCompositeTeacherDay(
-  timetable: SchoolTimetable,
+  timetable: Pick<SchoolTimetable, 'teachers'>,
   teacherName: string,
   date: string,
   changes: TimetableChangeRequest[] = [],

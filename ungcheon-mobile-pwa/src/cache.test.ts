@@ -36,6 +36,29 @@ describe('기기 저장소 실패 경계', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('이전 DB 삭제가 멈춰도 같은 교사의 동시 조회는 새 DB를 한 번만 연다', async () => {
+    vi.stubGlobal('crypto', webcrypto)
+    const close = vi.fn()
+    const db = { close, transaction: () => {
+      const tx = { oncomplete: () => {}, objectStore: () => ({ get: (key: string) => ({ result: { cachedAt: key.split(':').pop() } }) }) }
+      queueMicrotask(() => tx.oncomplete())
+      return tx
+    } }
+    const open = vi.fn(() => {
+      const request = { result: db, onsuccess: () => {} }
+      queueMicrotask(() => request.onsuccess())
+      return request
+    })
+    const legacy = { onsuccess: () => {} }
+    vi.stubGlobal('indexedDB', { deleteDatabase: () => legacy, open })
+    const { readUserCache } = await import('./cache')
+    const rows = Promise.all(['day', 'week', 'personal'].map(scope => readUserCache('검증교사', scope)))
+    expect(open).toHaveBeenCalledTimes(1)
+    expect((await rows).map(item => item?.cachedAt)).toEqual(['day', 'week', 'personal'])
+    expect(close).toHaveBeenCalledOnce()
+    legacy.onsuccess()
+  })
+
   it('put의 동기 오류도 타이머와 DB 연결을 남기지 않는다', async () => {
     vi.useFakeTimers()
     vi.stubGlobal('crypto', webcrypto)

@@ -59,8 +59,6 @@ import UpdateStatus from '../UpdateStatus';
 import { useAuthStore } from "../../stores/authStore";
 import { useNoticeStore, watchSchoolNotices } from "../../stores/noticeStore";
 import {
-  getSchoolTimetable,
-  getTimetableOverrides,
   getWidgetAttendanceSummaries,
   revalidateWidgetCache,
   listCommitteeState,
@@ -69,6 +67,7 @@ import {
   type WidgetAttendanceSummary,
 } from "../../services/schoolHub";
 import { getSharedNeisSnapshot } from "../../services/sharedNeis";
+import { loadWidgetDays } from "../../services/widgetSchedule";
 import {
   listTimetableChanges,
   timetableChangeSummary,
@@ -76,7 +75,6 @@ import {
 } from "../../services/timetableChanges";
 import { listPulledLessonsForTeacher } from "../../services/pulledLessons";
 import {
-  buildCompositeTeacherDay,
   getAcademicDayRule,
   type CompositeTeacherDay,
 } from "../../services/teacherTimetableCalendar";
@@ -462,7 +460,6 @@ export default function WidgetApp() {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const loadConfig = useAppStore(state => state.loadConfig);
   const config = useAppStore(state => state.config);
   const auth = useAuthStore();
   const notices = useNoticeStore(state => state.notices);
@@ -479,7 +476,10 @@ export default function WidgetApp() {
   const activeTeacherRef = useRef(auth.teacherName);
   activeTeacherRef.current = auth.teacherName;
   const [now, setNow] = useState(new Date());
-  const [day, setDay] = useState<CompositeTeacherDay | null>(null);
+  const [displayDay, setDay] = useState<CompositeTeacherDay | null>(null);
+  const [savedDay, setSavedDay] = useState("");
+  const displayedAt = useRef({ date: "", checkedAt: 0 });
+  const stopSchedule = useRef<(() => void) | undefined>(undefined);
   const [attendanceSummaries, setAttendanceSummaries] = useState<WidgetAttendanceSummary[]>([]);
   const [tomorrow, setTomorrow] = useState<TomorrowState>({
     date: addDaysYmd(ymd(), 1),
@@ -513,6 +513,7 @@ export default function WidgetApp() {
   });
   const [dataOwner, setDataOwner] = useState("");
   const today = ymd(now);
+  const day = displayDay?.date === today ? displayDay : null;
   const weather = useWeather(config.schoolAddress);
   const widgetLocalAdapter = useMemo<WidgetLocalConfigAdapter>(() => {
     const userKey = encodeURIComponent(auth.teacherName || "로그인전");
@@ -581,24 +582,43 @@ export default function WidgetApp() {
       .map(item => [item.id, item.date, item.period, item.classLabel, item.subject, item.teacherName, item.originalTeacherName, item.originalDate, item.originalSlot].join(":"))
       .join("|");
     const generation = ++remoteGenerationRef.current;
+    const current = () => generation === remoteGenerationRef.current && teacher === activeTeacherRef.current;
+    stopSchedule.current?.();
+    stopSchedule.current = undefined;
     setSyncing(true);
+    const changeRequest = listTimetableChanges(teacher, "", "", false, force);
+    void loadWidgetDays(teacher, currentToday, targetDate, force, changeRequest, current, days => {
+      if (!current()) return;
+      if (days?.saved && displayedAt.current.date === currentToday && days.checkedAt < displayedAt.current.checkedAt) {
+        setSavedDay(format(displayedAt.current.checkedAt, "M.d HH:mm"));
+        return;
+      }
+      displayedAt.current = { date: currentToday, checkedAt: days?.checkedAt ?? 0 };
+      setDay(days?.today ?? null);
+      setSavedDay(days?.saved ? (days.checkedAt ? format(days.checkedAt, "M.d HH:mm") : "시간 미상") : "");
+      setTimetableUnavailable(!days);
+      setTomorrow(previous => ({
+        date: targetDate, continued: previewTarget.continued, day: days?.next ?? null,
+        firstEvent: previous.date === targetDate ? previous.firstEvent : null,
+        duties: previous.date === targetDate ? previous.duties : [],
+        tomorrowRuleLabel: previous.date === targetDate && previewTarget.continued
+          ? previous.tomorrowRuleLabel : days?.next?.rule.label ?? "",
+      }));
+    }, stop => { stopSchedule.current = stop; })
+      .catch(() => { if (current()) setSavedDay("시간 미상"); })
+      .finally(() => { if (current()) setSyncing(false); });
 
-    try {
+    {
       const [
-        timetableResult,
         changesResult,
         snapshotResult,
         personalResult,
         sharedTasksResult,
         committeeResult,
         supplementsResult,
-        overridesResult,
         attendanceResult,
       ] = await Promise.all([
-        Promise.allSettled([getSchoolTimetable(force)]).then(result => result[0]),
-        Promise.allSettled([
-          listTimetableChanges(teacher, "", "", false, force),
-        ]).then(result => result[0]),
+        Promise.allSettled([changeRequest]).then(result => result[0]),
         Promise.allSettled([getSharedNeisSnapshot(force)]).then(result => result[0]),
         Promise.allSettled([loadPersonalTasks()]).then(result => result[0]),
         Promise.allSettled([listStaffChecklists(teacher, "", force)]).then(result => result[0]),
@@ -611,7 +631,6 @@ export default function WidgetApp() {
               : loadDateSupplement(targetDate, teacher, force),
           ]),
         ]).then(result => result[0]),
-        Promise.allSettled([getTimetableOverrides(false, force)]).then(result => result[0]),
         Promise.allSettled([
           getWidgetAttendanceSummaries(
             teacher,
@@ -625,10 +644,6 @@ export default function WidgetApp() {
 
       if (generation !== remoteGenerationRef.current || teacher !== activeTeacherRef.current) return;
 
-      const timetable = timetableResult.status === "fulfilled"
-        ? timetableResult.value
-        : null;
-      setTimetableUnavailable(timetableResult.status === "rejected" || !timetable);
       const changes = changesResult.status === "fulfilled"
         ? changesResult.value
         : [];
@@ -650,32 +665,9 @@ export default function WidgetApp() {
           { events: [], duties: [], failed: true },
           { events: [], duties: [], failed: true },
         ];
-      const overrides = overridesResult.status === "fulfilled" ? overridesResult.value : [];
       setAttendanceSummaries(attendanceResult.status === "fulfilled"
         ? attendanceResult.value.attendanceSummaries
         : []);
-
-      if (timetable) {
-        setDay(buildCompositeTeacherDay(
-          timetable,
-          teacher,
-          currentToday,
-          changes,
-          listPulledLessonsForTeacher(teacher, currentToday, currentToday),
-          overrides,
-        ));
-      } else setDay(null);
-
-      const targetDay = timetable
-        ? buildCompositeTeacherDay(
-          timetable,
-          teacher,
-          targetDate,
-          changes,
-          listPulledLessonsForTeacher(teacher, targetDate, targetDate),
-          overrides,
-        )
-        : null;
 
       if (changesResult.status === "fulfilled") {
         const actionableChanges = changes
@@ -744,19 +736,18 @@ export default function WidgetApp() {
         ...targetSupplement.events,
       ].filter(item => item.kind !== "gate" && item.kind !== "meal"));
       const tomorrowRule = getAcademicDayRule(previewTarget.tomorrow.date);
-      setTomorrow({
+      setTomorrow(previous => ({
         date: targetDate,
         continued: previewTarget.continued,
-        day: targetDay,
+        day: previous.date === targetDate ? previous.day : null,
         firstEvent: targetRows[0] ?? null,
         duties: targetSupplement.duties,
         tomorrowRuleLabel: previewTarget.continued
           ? `${dateLabel(previewTarget.tomorrow.date)}은(는) ${tomorrowRule.label || "비수업일"}이라 다음 수업일을 표시합니다.`
-          : targetDay?.rule.label ?? "",
-      });
+          : getAcademicDayRule(targetDate).label ?? "",
+      }));
 
       setOffline([
-        timetableResult,
         changesResult,
         snapshotResult,
         committeeResult,
@@ -764,8 +755,6 @@ export default function WidgetApp() {
       ].some(result => result.status === "rejected")
         || todaySupplement.failed
         || targetSupplement.failed);
-    } finally {
-      if (generation === remoteGenerationRef.current) setSyncing(false);
     }
   }, [
     auth.authenticated,
@@ -776,9 +765,8 @@ export default function WidgetApp() {
 
   useEffect(() => {
     void (async () => {
-      await loadConfig();
-      await auth.bootstrap();
-      setSettings(normalizeWidgetSettings(await window.electron.widgetGetSettings()));
+      const [, savedSettings] = await Promise.all([auth.bootstrap(), window.electron.widgetGetSettings()]);
+      setSettings(normalizeWidgetSettings(savedSettings));
       setAutoLaunch(await window.electron.getAutoLaunch());
       const noticeSeen = await window.electron.configGet("widget.firstRunNoticeSeen");
       if (noticeSeen !== true) setFirstRunNotice(true);
@@ -788,7 +776,7 @@ export default function WidgetApp() {
         : []);
     })();
     const clock = window.setInterval(() => setNow(new Date()), 30_000);
-    const offAuth = window.electron.onAuthChanged(() => void auth.bootstrap());
+    const offAuth = window.electron.onAuthChanged(() => void auth.bootstrap(true));
     const offSettings = window.electron.onWidgetSettingsChanged(value => {
       setSettings(normalizeWidgetSettings(value));
     });
@@ -808,7 +796,9 @@ export default function WidgetApp() {
     remoteGenerationRef.current += 1;
     localGenerationRef.current += 1;
     setDataOwner(owner);
+    displayedAt.current = { date: "", checkedAt: 0 };
     setDay(null);
+    setSavedDay("");
     setAttendanceSummaries([]);
     setTomorrow({
       date: addDaysYmd(ymd(), 1),
@@ -861,7 +851,13 @@ export default function WidgetApp() {
       await revalidateWidgetCache();
       if (active && generation === remoteGenerationRef.current) void refresh(false);
     });
-    return () => { active = false; off(); };
+    return () => {
+      active = false;
+      remoteGenerationRef.current += 1;
+      stopSchedule.current?.();
+      stopSchedule.current = undefined;
+      off();
+    };
   }, [auth.authenticated, auth.teacherName, refresh, today]);
 
   useEffect(() => {
@@ -1173,7 +1169,7 @@ export default function WidgetApp() {
     <WidgetTimetable date={today} lessons={day?.lessons ?? []} now={now} events={timedEvents}
       attendance={attendanceSummaries}
       rule={day?.rule} timetableUnavailable={!day || timetableUnavailable} timer={timerView}
-      syncing={syncing} onRefresh={() => void refresh(true)} />
+      syncing={syncing} saved={savedDay} onRefresh={() => void refresh(true)} />
   );
 
   const mealModule = (

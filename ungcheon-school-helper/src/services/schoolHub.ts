@@ -875,6 +875,26 @@ export function preloadSchoolHubCache(viewerName = '') {
   return nextPreload
 }
 
+// Only restore the existing encrypted cache. Do not start a school-wide request
+// while the widget is checking the smaller personal view.
+export async function restoreWidgetScheduleCache(changeKey: string) {
+  await Promise.all([
+    restoreHubEntry('timetable', 'timetable'),
+    restoreHubEntry(changeKey, 'timetableChanges'),
+    restoreHubEntry('timetableOverrides:active', 'timetableOverrides'),
+  ])
+}
+
+export function widgetScheduleStatus(changeKey: string) {
+  const keys = ['timetable', changeKey, 'timetableOverrides:active']
+  const entries = keys.map(key => sessionCache.get(key))
+  const checkedAt = Math.min(...entries.map(entry => entry?.checkedAt ?? entry?.loadedAt ?? 0))
+  const saved = entries.some((entry, i) => !entry?.checkedAt ||
+    (resourceFailures.get(keys[i])?.at ?? 0) > entry.checkedAt ||
+    Date.now() - entry.checkedAt > BACKGROUND_INTERVAL_MS[entry.resource])
+  return { checkedAt, saved }
+}
+
 // Widget reads normally return the local copy immediately. On a scheduled tick
 // finish changed downloads first so the same tick displays them.
 export async function revalidateWidgetCache() {

@@ -21,6 +21,7 @@ export interface WidgetTimetableProps {
   timetableUnavailable?: boolean
   timer: { currentPeriod: number | null; nextPeriod: number | null; countdown?: string; remainingMinutes?: number | null }
   syncing?: boolean
+  saved?: string
   onRefresh?: () => void
   attendance?: readonly WidgetAttendanceSummary[]
 }
@@ -53,7 +54,7 @@ function attendanceButtonLabel(summary: WidgetAttendanceSummary) {
   return details || '이상 없음'
 }
 
-export default function WidgetTimetable({ date, lessons, events, now, rule, timetableUnavailable = false, syncing, onRefresh, attendance = [] }: WidgetTimetableProps) {
+export default function WidgetTimetable({ date, lessons, events, now, rule, timetableUnavailable = false, syncing, saved, onRefresh, attendance = [] }: WidgetTimetableProps) {
   const [detail, setDetail] = useState<{ date: string; keys: string[]; period?: number; attendancePeriod?: number } | null>(null)
   const detailsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -91,7 +92,9 @@ export default function WidgetTimetable({ date, lessons, events, now, rule, time
     <WidgetModuleHeader title="오늘 시간표" icon={<Clock3 size={15} />} summary={summary} actions={onRefresh && <button type="button" title="새로고침" aria-label="시간표 새로고침" onClick={onRefresh}><RefreshCw size={14} className={syncing ? 'spin' : ''} /></button>} />
     <WidgetModuleBody>
     {rule?.label && <div className="day-rule">{rule.label}</div>}
-    {(!instruction || !available) && <p className="wts-notice">{!instruction ? (rule?.label || '오늘 수업일 정보를 확인할 수 없습니다.') : '교사 시간표를 확인할 수 없습니다.'} 시간 있는 일정은 아래에서 확인하세요.</p>}
+    {saved && available && <p className="wts-notice" role="status">저장된 시간표 {saved} · {syncing ? '변경 확인 중' : '최신 여부 미확인'}</p>}
+    {syncing && !available ? <p className="wts-notice">오늘 시간표를 확인하고 있습니다.</p> :
+      (!instruction || !available) && <p className="wts-notice">{!instruction ? (rule?.label || '오늘 수업일 정보를 확인할 수 없습니다.') : '교사 시간표를 확인할 수 없습니다.'} 시간 있는 일정은 아래에서 확인하세요.</p>}
     <div className="wts-head" aria-hidden="true"><span>수업</span><span>시간 지정 일정</span></div>
     <div className="wts-rows">
       {model.segments.map(segment => {

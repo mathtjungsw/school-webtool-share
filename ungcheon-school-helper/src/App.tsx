@@ -5,7 +5,7 @@ import { watchSchoolNotices } from './stores/noticeStore'
 import Layout from './components/Layout'
 import UpdateStatus from './components/UpdateStatus'
 import NoticeModal from './components/NoticeModal'
-import { clearSchoolHubSessionCache, preloadSchoolHubCache, startSchoolHubBackgroundSync } from './services/schoolHub'
+import { clearSchoolHubSessionCache, startSchoolHubBackgroundSync } from './services/schoolHub'
 import { useAuthStore } from './stores/authStore'
 import { listTimetableChanges } from './services/timetableChanges'
 import { weekDates } from './services/teacherTimetableCalendar'
@@ -14,7 +14,7 @@ import PilotLogin from './components/PilotLogin'
 import { startNeisSyncScheduler } from './services/sharedNeis'
 
 export default function App() {
-  const { loadConfig, setUpdateAvailable, setUpdateDownloaded, setUpdateNone, setUpdateError, config } = useAppStore()
+  const { isConfigLoaded, setUpdateAvailable, setUpdateDownloaded, setUpdateNone, setUpdateError, config } = useAppStore()
   const viewer = useAuthStore(state => state.teacherName)
   const authReady = useAuthStore(state => state.ready)
   const authenticated = useAuthStore(state => state.authenticated)
@@ -27,18 +27,11 @@ export default function App() {
   },[authenticated,viewer])
 
   useEffect(() => {
-    void (async () => {
-      await loadConfig()
-      const loadedConfig = useAppStore.getState().config
-      await bootstrapAuth()
-      if (loadedConfig.schoolHubUrl && useAuthStore.getState().authenticated) {
-        void preloadSchoolHubCache(useAuthStore.getState().teacherName)
-      }
-    })()
+    void bootstrapAuth()
     if (!window.electron) return
     const clearSessionCache = () => clearSchoolHubSessionCache()
     window.addEventListener('beforeunload', clearSessionCache)
-    const offAuth = window.electron.onAuthChanged(() => void bootstrapAuth())
+    const offAuth = window.electron.onAuthChanged(() => void bootstrapAuth(true))
     const unsub1 = window.electron.onUpdateAvailable(() => setUpdateAvailable())
     const unsub2 = window.electron.onUpdateDownloaded(() => setUpdateDownloaded())
     const unsub3 = window.electron.onUpdateNone(() => setUpdateNone())
@@ -88,7 +81,7 @@ export default function App() {
     return startSchoolHubBackgroundSync(viewer)
   }, [authenticated, config.schoolHubUrl, viewer])
 
-  const ready = useAppStore.getState().isConfigLoaded && authReady
+  const ready = authReady && (!authenticated || isConfigLoaded)
   if (!ready || !authenticated) {
     return (
       <div className="flex h-screen flex-col bg-surface-950">

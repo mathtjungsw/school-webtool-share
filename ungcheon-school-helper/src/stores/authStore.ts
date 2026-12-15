@@ -1,10 +1,18 @@
 import { create } from 'zustand'
-import { clearSchoolHubSessionCache, getSharedStaffRoster, preloadSchoolHubCache, verifyExecutive, type ExecutiveRole } from '../services/schoolHub'
-import { useAppStore } from './appStore'
+import { clearSchoolHubSessionCache, verifyExecutive, type ExecutiveRole } from '../services/schoolHub'
+import { UNGCHEON_DEFAULT_CONFIG, useAppStore } from './appStore'
 
 const SESSION_NAME_KEY = 'pilotLogin.teacherName'
 const SESSION_EXPIRES_KEY = 'pilotLogin.expiresAt'
-const SESSION_HOURS = 120
+let generation = 0
+let pendingLogin = ''
+let restoring: Promise<void> | undefined
+const locked = { executiveRole: null, executiveAccessToken: '', executiveExpiresAt: '' }
+
+function clearViewer() {
+  clearSchoolHubSessionCache()
+  useAppStore.setState({ config: UNGCHEON_DEFAULT_CONFIG, isConfigLoaded: false, todayMeal: null, todaySchedule: [] })
+}
 
 interface AuthState {
   retryRequired: boolean
@@ -17,7 +25,7 @@ interface AuthState {
   executiveRole: ExecutiveRole | null
   executiveAccessToken: string
   executiveExpiresAt: string
-  bootstrap: () => Promise<void>
+  bootstrap: (changed?: boolean) => Promise<void>
   login: (name: string, password: string) => Promise<boolean>
   unlockExecutive: (password: string) => Promise<boolean>
   lockExecutive: () => void
@@ -47,26 +55,50 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   executiveAccessToken: '',
   executiveExpiresAt: '',
 
-  bootstrap: async () => {
-    try {
-      const result = await window.preview.auth('restore')
-      const previous = get()
-      if (previous.authenticated && (!result.authenticated || previous.teacherName !== result.teacherName)) clearSchoolHubSessionCache()
-      if (result.authenticated) await useAppStore.getState().loadConfig()
-      set({ ready: true, retryRequired: !!result.retryRequired, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt })
-    }
-    catch { clearSchoolHubSessionCache(); set({ ready: true, authenticated: false, teacherName: '', expiresAt: '' }) }
+  bootstrap: (changed = false) => {
+    if (!changed && restoring) return restoring
+    let epoch = generation
+    const current = () => epoch === generation
+    const task = (async () => {
+      try {
+        const result = await window.preview.auth(changed ? 'snapshot' : 'restore')
+        if (!current()) return
+        const previous = get()
+        // The main process also broadcasts to the window that submitted the login.
+        if (result.authenticated && (pendingLogin === result.teacherName ||
+          (previous.authenticated && previous.teacherName === result.teacherName && previous.expiresAt === result.expiresAt))) return
+        epoch = ++generation
+        if (previous.authenticated || !result.authenticated) {
+          clearViewer()
+          set({ ...locked, authenticated: false, teacherName: '', expiresAt: '', ready: false })
+        }
+        if (result.authenticated) await useAppStore.getState().loadConfig(result.teacherName, current)
+        if (current()) set({ ready: true, retryRequired: !!result.retryRequired, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt })
+      } catch {
+        if (!current()) return
+        clearViewer()
+        set({ ...locked, ready: true, authenticated: false, teacherName: '', expiresAt: '' })
+      }
+    })()
+    restoring = task
+    void task.finally(() => { if (restoring === task) restoring = undefined })
+    return task
   },
   login: async (name, password) => {
+    if (pendingLogin) return false
+    const epoch = ++generation
+    const current = () => epoch === generation
+    pendingLogin = name.trim()
     set({ loading: true, error: '' })
     try {
       const result = await window.preview.auth('login', { name, password })
-      await useAppStore.getState().loadConfig()
-      await useAppStore.getState().saveConfig({ teacherName: result.teacherName })
+      if (!current() || !result.authenticated) return false
+      await useAppStore.getState().loadConfig(result.teacherName, current)
+      if (!current()) return false
       set({ ready: true, retryRequired: false, authenticated: result.authenticated, teacherName: result.teacherName, expiresAt: result.expiresAt, executiveRole: null, executiveAccessToken: '', executiveExpiresAt: '' })
       return result.authenticated
     } catch (error) { set({ error: error instanceof Error ? error.message.replace(/^Error invoking remote method ['"]staff:auth['"]: (?:Error: )?/, '') : '로그인할 수 없습니다.' }); return false }
-    finally { set({ loading: false }) }
+    finally { pendingLogin = ''; set({ loading: false }) }
   },
 
   unlockExecutive: async (password) => {
@@ -102,13 +134,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   lockExecutive: () => set({ executiveRole: null, executiveAccessToken: '', executiveExpiresAt: '', error: '' }),
 
   logout: async () => {
-    clearSchoolHubSessionCache()
+    const epoch = ++generation
+    clearViewer()
+    set({ ...locked, ready: true, retryRequired: false, authenticated: false, teacherName: '', expiresAt: '', error: '' })
     await window.preview.auth('logout')
+    if (epoch !== generation && (get().authenticated || pendingLogin)) return
     await Promise.allSettled([
       window.electron?.configDelete(SESSION_NAME_KEY),
       window.electron?.configDelete(SESSION_EXPIRES_KEY),
     ])
-    set({ retryRequired: false, authenticated: false, teacherName: '', expiresAt: '', error: '', executiveRole: null, executiveAccessToken: '', executiveExpiresAt: '' })
     window.electron?.notifyAuthChanged()
   },
 }))

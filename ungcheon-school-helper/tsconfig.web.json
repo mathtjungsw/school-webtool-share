@@ -128,6 +128,7 @@
     "src/services/specialTimetableDays.ts",
     "src/services/pulledLessons.ts",
     "src/services/teacherTimetableCalendar.ts",
+    "src/services/widgetSchedule.ts",
     "src/services/timetableOverrides.ts",
     "src/services/localFortune.ts",
     "src/services/localLuckyCard.ts",
