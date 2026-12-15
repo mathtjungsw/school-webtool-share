@@ -28,13 +28,15 @@ export default function SchoolHubPage() {
 
   const configured = Boolean(config.schoolHubUrl)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (manual=false) => {
     if (!configured) return
     setLoading(true); setError('')
     try {
-      const [nextLinks, nextNotices] = await Promise.all([listLinks(), listNotices()])
-      setLinks(nextLinks)
-      setNotices(nextNotices)
+      const [linksResult, noticesResult] = await Promise.allSettled([
+        listLinks(manual).then(setLinks), listNotices(manual).then(setNotices),
+      ])
+      if (noticesResult.status==='rejected') setError('최신 공지를 확인하지 못했습니다. 잠시 후 새로고침해 주세요.')
+      else if (linksResult.status==='rejected') setError('공유 링크는 불러오지 못했습니다. 공지는 확인할 수 있습니다.')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -127,7 +129,7 @@ export default function SchoolHubPage() {
           <h1 className="page-title">웅천고 학교 공유 링크</h1>
           <p className="text-sm text-slate-400 mt-1">등록한 링크는 별도 승인 없이 모든 교직원에게 즉시 공유됩니다.</p>
         </div>
-        <button onClick={load} disabled={loading} className="btn-ghost flex items-center gap-2">
+        <button onClick={()=>void load(true)} disabled={loading} className="btn-ghost flex items-center gap-2">
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> 새로고침
         </button>
       </header>
@@ -229,7 +231,7 @@ export default function SchoolHubPage() {
               </article>
             ))}
           </div>
-          {!loading && notices.length === 0 && <Empty text="등록된 공지가 없습니다." />}
+          {!loading && !error && notices.length === 0 && <Empty text="등록된 공지가 없습니다." />}
         </>
       )}
     </div>

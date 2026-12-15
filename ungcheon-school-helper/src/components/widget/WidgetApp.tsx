@@ -57,7 +57,7 @@ import QRCode from "qrcode";
 import { useAppStore } from "../../stores/appStore";
 import UpdateStatus from '../UpdateStatus';
 import { useAuthStore } from "../../stores/authStore";
-import { useNoticeStore } from "../../stores/noticeStore";
+import { useNoticeStore, watchSchoolNotices } from "../../stores/noticeStore";
 import {
   getSchoolTimetable,
   getTimetableOverrides,
@@ -467,7 +467,6 @@ export default function WidgetApp() {
   const auth = useAuthStore();
   const notices = useNoticeStore(state => state.notices);
   const lastReadId = useNoticeStore(state => state.lastReadId);
-  const fetchNotices = useNoticeStore(state => state.fetchNotices);
   const [settings, setSettings] = useState<WidgetSettings>(DEFAULT_WIDGET_SETTINGS);
   const shellRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -787,7 +786,6 @@ export default function WidgetApp() {
       setHiddenMenus(Array.isArray(savedHiddenMenus)
         ? savedHiddenMenus.filter((value): value is string => typeof value === "string")
         : []);
-      void fetchNotices();
     })();
     const clock = window.setInterval(() => setNow(new Date()), 30_000);
     const offAuth = window.electron.onAuthChanged(() => void auth.bootstrap());
@@ -800,6 +798,10 @@ export default function WidgetApp() {
       offSettings();
     };
   }, []);
+
+  useEffect(() => {
+    if (auth.authenticated && auth.teacherName) return watchSchoolNotices();
+  }, [auth.authenticated, auth.teacherName]);
 
   useEffect(() => {
     const owner = auth.authenticated ? auth.teacherName : "";

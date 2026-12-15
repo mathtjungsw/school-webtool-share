@@ -114,6 +114,7 @@ function migrationPrimaryDispatch_(body,callback) {
     if(c.phase!=='FIRESTORE')return callback();
     var repo=migrationPrimaryRepository_(c),response=migrationPrimaryWrite_(repo,c,body,callback);
     if(typeof privateSchoolMirrorAfterWrite_==='function')privateSchoolMirrorAfterWrite_(repo,c,body,response);
+    if (typeof refreshStaffViewsAfterWrite_ === 'function') refreshStaffViewsAfterWrite_(repo,c,body.action);
     return response;
   });
   if(!migrationPrimaryServing_(c))return callback();
@@ -156,6 +157,7 @@ function migrationPrimaryWrite_(repo,c,body,callback) {
     next.syncStamp = migrationHash_([c.epoch,revision,Utilities.getUuid()]);
     writes.push({path:'syncSignals/current',data:{stamp:next.syncStamp},syncSignal:true});
   }
+  if (next.staffViews) invalidateStaffViews_(next, output.captures, writes);
   // A new authoritative revision invalidates any previous read-only attestation,
   // even when the commit succeeds and its response is lost.
   var properties=PropertiesService.getScriptProperties(),backupKey=migrationQuotaBackupKey_();

@@ -15,6 +15,39 @@ vm.runInNewContext(compiled, {
   }},
 })
 
+async function checkMySchedule() {
+  const source=fs.readFileSync('electron/main/index.ts','utf8')
+  const handler=source.slice(source.indexOf('async function requestSchoolHub('),source.indexOf('  const manifestRequest = payload.action')) +
+    " throw Error('unexpected Apps Script call') }\nrequestSchoolHub"
+  let expiresAt='first',generation=1,saved,authenticated=true
+  const ctx={
+    IS_PREVIEW:false, StaffViewDenied:class extends Error {},
+    staffAuth:{sessionGeneration:()=>generation,snapshot:()=>({expiresAt,authenticated,teacherName:'Synthetic Teacher'}),
+      authorizePayload:()=>({staffToken:'fake-session'}),clear:()=>{authenticated=false}},
+    readStaffView:async()=>({data:{lesson:'synthetic'},checkedAt:123}),
+    readPersistentHubCacheEntry:async()=>saved,
+    writePersistentHubCache:entry=>{saved=entry},
+  }
+  const request=vm.runInNewContext(ts.transpileModule(handler,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,ctx)
+  const read=(saved=false)=>request({action:'readMySchedule',saved})
+  assert.equal((await read(true)).ok,false)
+  assert.equal((await read()).data.lesson,'synthetic')
+  assert.equal(JSON.stringify(saved).includes('fake-session'),false)
+  ctx.readStaffView=async()=>null
+  assert.equal((await read()).ok,false)
+  assert.equal((await read(true)).checkedAt,123)
+  const pending=read(true)
+  generation++
+  assert.equal((await pending).ok,false)
+  expiresAt='next'
+  assert.equal((await read(true)).ok,false)
+  ctx.readStaffView=async()=>{throw new ctx.StaffViewDenied()}
+  assert.equal((await read()).code,'AUTH_REQUIRED')
+  assert.equal(authenticated,false)
+  assert.equal((await read(true)).ok,false)
+  console.log('PASS desktop personal view cache, same session only, delayed replies, denial, no legacy calls')
+}
+
 async function checkSharedReads() {
   const main = fs.readFileSync('electron/main/index.ts', 'utf8')
   const handler = main.slice(main.indexOf('const hubReads ='), main.indexOf("ipcMain.handle('schoolHubCache:getAll'"))
@@ -25,12 +58,14 @@ async function checkSharedReads() {
   let now = 0, generation = 1, authenticated = true
   let receive
   const requests = []
+  let invalidations = 0
   const clock = { now: () => now }
   vm.runInNewContext(compile(fs.readFileSync('electron/main/school-hub-read-cache.ts', 'utf8')), {
     exports: cache.exports, Date: clock,
   })
   vm.runInNewContext(compile(handler), {
     ...cache.exports,
+    invalidateStaffViews: () => invalidations++,
     ipcMain: { handle: (_, callback) => { receive = callback } },
     trustedApp: sender => sender === 'main' || sender === 'widget',
     staffAuth: { snapshot: () => ({ authenticated, expiresAt: 'same-expiry' }), sessionGeneration: () => generation },
@@ -57,6 +92,7 @@ async function checkSharedReads() {
   assert.equal(requests.at(-1).force, undefined, 'Manifest force is local only')
   const summary = await receive('widget', attendance)
   await receive('main', { action: 'saveCommitteeMembers' })
+  assert.equal(invalidations,1)
   assert.notEqual((await receive('main', manifest)).serial, updated.serial, 'A write invalidates the shared manifest')
   now = 599_999
   assert.equal(await receive('widget', attendance), summary, 'Attendance never repeats on 30-second sync ticks')
@@ -101,4 +137,5 @@ async function checkSharedReads() {
   assert.equal(invalidated.length, 3, 'Only acknowledged writes invalidate the resource cache')
   console.log('PASS actual hub transport: mutation IDs, explicit retry identity, checklist compatibility, read/auth exclusion, immutable input and no automatic replay')
   await checkSharedReads()
+  await checkMySchedule()
 })().catch(error => {console.error(error); process.exitCode = 1})

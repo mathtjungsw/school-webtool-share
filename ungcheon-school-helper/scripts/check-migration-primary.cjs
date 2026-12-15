@@ -22,6 +22,49 @@ function setup(seed){
   return {...f,repo,ref,config,prepared,cache,drain,activate,backup,returnToSheets,root:()=>f.ctx.migrationPrimaryRoot_(repo,f.ctx.migrationPrimaryConfig_()).data}
 }
 const create={action:'addLink',operationId:'synthetic-primary-create',department:'Test',title:'Synthetic',url:'https://example.com',registeredBy:'Synthetic Teacher'}
+test('staff views publish under CAS, invalidate with the source and isolate failures',()=>{
+  const f=setup();f.activate()
+  const {ctx,repo}=f
+  for (const file of ['FirebaseLogin','StaffViews']) new vm.Script(fs.readFileSync(path.join(__dirname,'../server/'+file+'.gs'),'utf8'),{filename:file}).runInContext(ctx)
+  ctx.STAFF_ADDITIONAL_LOGIN_NAME_HASHES=[]
+  ctx.privateSchoolRevision_=()=>null
+  ctx.readSchoolScheduleOverrides_=()=>[]
+  ctx.mobileSchoolData_=()=>({teachers:[{name:'Synthetic Teacher',slots:Array.from({length:35},()=>({value:'Synthetic subject'}))}]})
+  const publish=()=>ctx.publishStaffViews_(repo,ctx.migrationPrimaryConfig_(),true)
+  assert.equal(publish().changed,2)
+  const table='readViews/'+ctx.staffViewOwner_('Synthetic Teacher')
+  const prior=repo.get(table)
+  const notice=()=>JSON.parse(repo.get('readViews/notices').data.payload)
+  const marker=()=>repo.get('readViews/status').data
+  const old=marker()
+  assert.equal(JSON.parse(prior.data.payload).teacherTimetable.name,'Synthetic Teacher')
+  const add={action:'addNotice',title:'Synthetic',body:'Test',adminPassword:'synthetic-admin',operationId:'synthetic-view-notice'}
+  let pending=false
+  repo.setFault((stage,writes)=>{
+    if(stage==='after' && writes.some(w=>w.path.includes('/primaryReceipts/'))) pending=marker().notices===''
+  })
+  const first=f.post(add)
+  assert.equal(first.ok,true,first.error)
+  assert.ok(pending)
+  assert.notEqual(old.notices,marker().notices)
+  assert.equal(marker().schedule,old.schedule)
+  assert.equal(repo.get(table).updateTime,prior.updateTime)
+  assert.deepEqual(notice(),f.post({action:'listNotices'}).data)
+  repo.setFault((stage,writes)=>{
+    if(stage==='before' && writes.some(w=>w.path==='readViews/notices')) throw Error('synthetic publish failure')
+  })
+  const second={...add,operationId:'synthetic-view-second',title:'Other'}
+  assert.equal(f.post(second).ok,true)
+  assert.equal(marker().notices,'')
+  assert.equal(repo.get('readViews/status').data.notices,'')
+  repo.setFault(null)
+  assert.equal(f.post(second).ok,true)
+  assert.equal(notice().length,2)
+  assert.equal(f.root().revision,2)
+  const next=f.root(),writes=[]
+  ctx.invalidateStaffViews_(next,[{resource:'staff'}],writes)
+  assert.equal(writes.find(w=>w.path==='readAccess/current').data.owners.length,0)
+})
 test('primary change markers are stable per resource, including both committee tables',()=>{
   const f=setup();f.activate()
   new vm.Script(fs.readFileSync(path.join(__dirname,'../server/PrivateSchoolData.gs'),'utf8')).runInContext(f.ctx)

@@ -7,14 +7,16 @@ import type {
   MobileScheduleBundle,
 } from './types'
 import { summaryOnly } from './attendanceSummary'
-import { firebaseLogin } from '../../ungcheon-school-helper/electron/main/firebase-login'
+import { projectOfflineRange } from './offlineRange'
+import { firebaseLogin, clearStaffViews, readStaffView, StaffViewDenied, staffViewsAvailable } from '../../ungcheon-school-helper/electron/main/firebase-login'
+export { staffViewsAvailable }
 
 export const SCHOOL_HUB_URL = import.meta.env.MODE === 'preview' ? '/mobile-api' : 'https://script.google.com/macros/s/AKfycbwFiXk0fxkJSy2Mk17BPKblEARQZYdAUzP6JDtpbV_Qj203xHGWqxnBqSaWaWJYDOyu4w/exec'
 
 import { createDirectCheck, type DirectHint } from '../../ungcheon-school-helper/electron/main/direct-sync'
 interface HubResponse<T> { ok: boolean; data?: T; error?: string; code?: string; errorCode?: string; direct?: DirectHint }
 const mobileSignal = createDirectCheck()
-export function clearDirectSession() { mobileSignal.clear() }
+export function clearDirectSession() { mobileSignal.clear(); clearStaffViews() }
 
 export const MOBILE_REQUEST_TIMEOUT_MS = 35_000
 export const SESSION_EXPIRED_MESSAGE = '로그인이 만료되었습니다. 다시 로그인해 주세요.'
@@ -141,10 +143,44 @@ function normalizeBundle(bundle: MobileScheduleBundle): MobileScheduleBundle {
   return normalized
 }
 
+type Personal = Pick<MobileScheduleBundle,'teacherTimetable'|'timetableChanges'|'timetableOverrides'> & {from:string;to:string}
+export async function loadPersonalSchedule(name:string, token:string, from:string, to:string, manual=false,
+  save?:(copy:DashboardPayload)=>void):Promise<DashboardPayload|null> {
+  if (!staffViewsAvailable(token) || from>to || from<'2026-12-14' || to>'2027-02-05') return null
+  try {
+    const result=await readStaffView<Personal>(name,token,'schedule',manual)
+    if (!result || from<result.data.from || to>result.data.to || !result.data.teacherTimetable) return null
+    const teacher=result.data.teacherTimetable
+    const now=new Date(result.checkedAt).toISOString()
+    const bundle=normalizeBundle({revision:'direct-'+result.version,contractVersion:3,fetchedAt:now,events:[],
+      teacherTimetable:teacher,committeeEvents:[],todayMeals:[],
+      timetableChanges:result.data.timetableChanges,timetableOverrides:result.data.timetableOverrides})
+    for (const key of MOBILE_RESOURCE_KEYS) {
+      if (!TIMETABLE_RESOURCE_KEYS.includes(key)) bundle.sourceStatus![key]={state:'unavailable',lastAttemptAt:'',itemCount:0}
+    }
+    const copy:DashboardPayload={bundle,changes:bundle.timetableChanges,committees:{events:[]},cachedAt:now,
+      offlineRange:{from:result.data.from,to:result.data.to},
+      timetable:{version:0,title:'교사 주간시간표',uploadedAt:now,teachers:[teacher]}}
+    const selected=projectOfflineRange(copy,from,to,now.slice(0,10))?.data
+    if (!selected?.bundle?.sourceStatus) return null
+    save?.(copy)
+    selected.bundle.revision=bundle.revision
+    for (const key of TIMETABLE_RESOURCE_KEYS) {
+      const status=selected.bundle.sourceStatus[key]!
+      status.mode='live'
+      status.state=status.itemCount?'fresh':'empty'
+    }
+    return selected
+  } catch (error) {
+    if (error instanceof StaffViewDenied) throw new MobileSessionExpiredError()
+    throw error
+  }
+}
+
 export async function loadDashboard(name: string, accessToken: string, fromDate: string, toDate: string, signal?: AbortSignal, previous?:DashboardPayload|null, view: 'dashboard' | 'timetable' = 'dashboard', manual = false): Promise<DashboardPayload> {
   // External calendars and attendance can change independently of Firestore.
   const weekly = view === 'timetable'
-  const revision = previous?.bundle?.revision
+  const revision = previous?.bundle?.revision?.startsWith('direct-') ? undefined : previous?.bundle?.revision
   const rangeKey = (rev:string) => [fromDate,toDate,rev].join('/')
   const stable = weekly && !manual && revision && TIMETABLE_RESOURCE_KEYS.every(k => {
     const s = previous?.bundle?.sourceStatus?.[k]

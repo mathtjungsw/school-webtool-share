@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronR
 import { addDays, format } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import { friendlyLoginError, isSessionExpiredError, loadAttendanceRoster, loadDashboard, markDashboardCached, mergeDashboardWithCache, MobileRequestTimeoutError, SESSION_EXPIRED_MESSAGE, verifyViewer } from './api'
-import { clearDirectSession, MobileQuotaError, QUOTA_MESSAGE, secureReadAction, TIMETABLE_RESOURCE_KEYS } from './api'
+import { clearDirectSession, loadPersonalSchedule, staffViewsAvailable, MobileQuotaError, QUOTA_MESSAGE, secureReadAction, TIMETABLE_RESOURCE_KEYS } from './api'
 import { readSavedDay } from './savedWeek'
 import { deleteUserCache, readUserCache, writeUserCache, upgradeDashboardCache } from './cache'
 import { attendanceEntryCounts, isSelfStudyEntry, summaryOnly } from './attendanceSummary'
@@ -255,6 +255,21 @@ function preferredSnapshot(exact: DashboardPayload | null, fromDevice: boolean, 
   return exact
 }
 
+// A late device read can fill missing lessons, never replace a live response.
+function withSavedLessons(base:DashboardPayload|null, saved:OfflineProjection) {
+  if (!saved || saved.partial || !saved.data.bundle?.teacherTimetable) return base
+  if (!base?.bundle) return saved.data
+  const old=base.bundle.sourceStatus?.timetable
+  if (old?.state==='fresh' || old?.state==='empty' ||
+      (old?.state==='cached' && Date.parse(old.lastSuccessAt || base.cachedAt)>=Date.parse(saved.data.cachedAt))) return base
+  const lessons=saved.data.bundle
+  const sourceStatus={...base.bundle.sourceStatus}
+  for (const key of TIMETABLE_RESOURCE_KEYS) sourceStatus[key]=lessons.sourceStatus?.[key]
+  return {...base,timetable:saved.data.timetable,changes:saved.data.changes,bundle:{
+    ...base.bundle,teacherTimetable:lessons.teacherTimetable,timetableChanges:lessons.timetableChanges,
+    timetableOverrides:lessons.timetableOverrides,sourceStatus,revision:undefined}}
+}
+
 export default function App() {
   useEffect(() => {
     void upgradeDashboardCache()
@@ -263,6 +278,17 @@ export default function App() {
   const initialDate = schoolClock().date
   const [initialAuth] = useState(() => visualMode ? { session: { name: VISUAL_NAME, accessToken: 'visual-test-token', expiresAt: Date.now() + SESSION_MS }, notice: '' } : readSession())
   const [session, setSession] = useState<MobileSession | null>(initialAuth.session)
+  const [savedLessons,setSavedLessons]=useState<{session:MobileSession;copy:DashboardPayload}|null>(null)
+  useEffect(()=>{
+    if (!session || visualMode) return
+    let active=true
+    void readUserCache(session.name,'personal-v1/'+session.expiresAt).then(copy=>{
+      if (!active || !copy || copy.bundle?.teacherTimetable?.name!==session.name || !copy.bundle?.revision?.startsWith('direct-')) return
+      setSavedLessons(old=>old?.session===session && Date.parse(old.copy.cachedAt)>=Date.parse(copy.cachedAt)
+        ? old : {session,copy})
+    }).catch(()=>undefined)
+    return ()=>{active=false}
+  },[session])
   const [sessionNotice, setSessionNotice] = useState(initialAuth.notice)
   const [exactData, setData] = useState<DashboardPayload | null>(() => visualMode ? visualFixture(initialDate) : null)
   const [readyToken, setReadyToken] = useState('')
@@ -341,6 +367,7 @@ export default function App() {
     sessionRef.current = null
     dataRef.current = null
     setSavedDay(null)
+    setSavedLessons(null)
     quotaRetryAt.current = 0
     try { if(removeStored) localStorage.removeItem(SESSION_KEY) } catch { /* 저장소가 막혀도 화면의 세션은 종료한다. */ }
     setSession(null); setData(null); setNewKeys([]); setSelectedAttendancePeriod(null); setAttendanceRoster(null); setAttendanceRosterLoading(false); setAttendanceRosterError(''); setLoading(false)
@@ -377,9 +404,11 @@ export default function App() {
   preparedRef.current = prepared
   const currentExact = visualMode || loadedRange.current === rangeKey ? exactData : null
   const snapshot = preferredSnapshot(currentExact, exactFromDevice.current, prepared)
-  const data = snapshot ?? (savedDay?.session === session && savedDay.key === rangeKey ? savedDay.data : null)
+  const localLessons=useMemo(()=>savedLessons && savedLessons.session===session && (timetableOnly || start===end)
+    ? projectOfflineRange(savedLessons.copy,start,end,today) : null,[session,savedLessons,start,end,today,timetableOnly])
+  const data = withSavedLessons(snapshot ?? (savedDay?.session === session && savedDay.key === rangeKey ? savedDay.data : null),localLessons)
   useEffect(() => {
-    if (!session || !offline || snapshot || view !== 'today' || session.expiresAt <= Date.now()) return
+    if (!session || snapshot || view !== 'today' || session.expiresAt <= Date.now()) return
     let cancelled = false
     void readSavedDay(session.name, start, today).then(day => {
       if (!cancelled && day && sessionRef.current === session && session.expiresAt > Date.now()) {
@@ -387,8 +416,8 @@ export default function App() {
       }
     }).catch(() => { /* A damaged or disabled cache cannot replace the server error. */ })
     return () => { cancelled = true }
-  }, [offline, snapshot, session, rangeKey, view, start, today])
-  const missingDay = (date: string) => !currentExact && !!prepared && (date < prepared.from || date > prepared.to)
+  }, [snapshot, session, rangeKey, view, start, today])
+  const missingDay = (date: string) => !currentExact && (!localLessons || localLessons.partial) && !!prepared && (date < prepared.from || date > prepared.to)
 
   const [retrying,setRetrying]=useState('')
   const retryInFlight=useRef(false)
@@ -429,7 +458,8 @@ export default function App() {
       Date.now() - Date.parse(copy.data.cachedAt) < 5 * 60 * 1000
     // Suppress auto-refreshes and tab switches during a quota incident. Manual refresh still works.
     const quotaPaused = (silent || navigating) && Date.now() < quotaRetryAt.current
-    const useLocalOnly = !!useRecentCopy || !navigator.onLine || quotaPaused
+    const canReadSchedule = (timetableOnly || start===end) && staffViewsAvailable(currentSession.accessToken)
+    const useLocalOnly = !!useRecentCopy || !navigator.onLine || (quotaPaused && !canReadSchedule)
     setLoading(!useLocalOnly)
     // IndexedDB가 느리거나 차단되어도 API 요청은 즉시 시작한다.
     const scope = (timetableOnly ? 'timetable/' : '') + start + '/' + end
@@ -451,18 +481,52 @@ export default function App() {
       const coveringSnapshot = snapshot?.from === start && snapshot.to === end ? snapshot : null
       return preferredSnapshot(loadedRange.current === key ? dataRef.current : null, exactFromDevice.current, coveringSnapshot)
     }
+    let direct:DashboardPayload|null=null
     try {
-      const fresh = await loadDashboard(name, currentSession.accessToken, start, end, controller.signal, previousForRange(), timetableOnly ? 'timetable' : 'dashboard', !silent && !navigating)
+      const manual=!silent && !navigating
+      if (canReadSchedule) {
+        direct=await loadPersonalSchedule(name,currentSession.accessToken,start,end,manual,copy=>{
+          if (sessionRef.current!==currentSession || currentSession.expiresAt<=Date.now()) return
+          setSavedLessons({session:currentSession,copy})
+          void writeUserCache(name,copy,'personal-v1/'+currentSession.expiresAt).catch(()=>{
+            if (sequence===requestSequence.current) setCacheWarning('내 시간표를 기기에 저장하지 못했습니다.')
+          })
+        })
+        if (sequence!==requestSequence.current || controller.signal.aborted) return
+        if (direct && !timetableOnly) {
+          const early=mergeDashboardWithCache(direct,previousForRange())
+          loadedRange.current=key
+          exactFromDevice.current=false
+          dataRef.current=early
+          setData(early)
+          setOffline(false)
+          setMessage('내 수업을 확인했습니다. 다른 일정을 불러오는 중입니다.')
+        }
+        if (quotaPaused && !(direct && timetableOnly)) throw new MobileQuotaError()
+      }
+      const fresh = (timetableOnly && direct) || await loadDashboard(name, currentSession.accessToken, start, end, controller.signal, previousForRange(), timetableOnly ? 'timetable' : 'dashboard', manual)
       if (sequence !== requestSequence.current) return
-      quotaRetryAt.current = 0
+      if (!(direct && timetableOnly)) quotaRetryAt.current = 0
       setSavedDay(null)
       const previous = previousForRange()
       loadedRange.current = key
       const merged = mergeDashboardWithCache(fresh, previous)
+      // A partial legacy response must not mix old changes with the direct timetable.
+      if (direct && !timetableOnly && TIMETABLE_RESOURCE_KEYS.some(k=>fresh.bundle?.sourceStatus?.[k]?.state==='unavailable')) {
+        merged.timetable=direct.timetable
+        merged.changes=direct.changes
+        if (merged.bundle?.sourceStatus && direct.bundle) {
+          merged.bundle.teacherTimetable=direct.bundle.teacherTimetable
+          merged.bundle.timetableChanges=direct.bundle.timetableChanges
+          merged.bundle.timetableOverrides=direct.bundle.timetableOverrides
+          for (const key of TIMETABLE_RESOURCE_KEYS) merged.bundle.sourceStatus[key]=direct.bundle.sourceStatus?.[key]
+          delete merged.bundle.revision
+        }
+      }
       const additions = newEventFingerprints(previous, merged, name, today)
       if (additions.length) setNewKeys(current => [...new Set([...current, ...additions])])
       exactFromDevice.current = false; setData(merged); dataRef.current = merged
-      setReadyToken(currentSession.accessToken)
+      if (!(direct && timetableOnly)) setReadyToken(currentSession.accessToken)
       const statuses = merged.bundle?.sourceStatus ?? {}
       const visibleStatuses = timetableOnly ? TIMETABLE_RESOURCE_KEYS.map(key => statuses[key]) : Object.values(statuses)
       const partial = visibleStatuses.some(status => status?.state === 'cached' || status?.state === 'unavailable')
@@ -478,11 +542,23 @@ export default function App() {
       if (sequence !== requestSequence.current) return
       if (isSessionExpiredError(error)) { clearSession(SESSION_EXPIRED_MESSAGE); return }
       const fallback = loadedRange.current === key ? dataRef.current : null
+      if (direct && fallback) {
+        void writeUserCache(name,fallback,scope).catch(()=>{
+          if (sequence===requestSequence.current) setCacheWarning('시간표를 이 기기에 저장하지 못했습니다.')
+        })
+        if (error instanceof MobileQuotaError) {
+          if (!quotaPaused) quotaRetryAt.current=Date.now()+5*60*1000
+          setReadyToken('')
+        }
+        setMessage('내 수업을 확인했습니다. 다른 일정은 최신 자료를 확인하지 못했습니다.')
+        setOffline(false)
+        return
+      }
       if (fallback) {
         const marked = markDashboardCached(fallback); setData(marked); dataRef.current = marked
       }
       if (error instanceof MobileQuotaError) {
-        quotaRetryAt.current = Date.now() + 5 * 60 * 1000
+        if (!quotaPaused) quotaRetryAt.current = Date.now() + 5 * 60 * 1000
         setReadyToken('')
         setMessage(QUOTA_MESSAGE)
       } else setMessage(error instanceof MobileRequestTimeoutError ? error.message : '학교 공유 자료를 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.')

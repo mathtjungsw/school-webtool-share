@@ -76,6 +76,7 @@ declare global {
       portalClearPassword: () => Promise<void>
       fetchWeather: (url: string) => Promise<unknown>
       fetchNotices: () => Promise<unknown>
+      canReadStaffViews?: () => Promise<boolean>
       schoolHubRequest: (request: Record<string, unknown>) => Promise<unknown>
       schoolHubDiagnose: () => Promise<{
         checkedAt: string

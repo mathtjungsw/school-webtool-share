@@ -46,16 +46,20 @@ async function simulate(visible, baseline) {
 }
 
 async function checkSharedResources() {
+  let direct = false, saved = null, resume = null, hold = false
   let now = Date.UTC(2026,11,14), quota = false
   const versions = {links:'l1', notices:'n1', featureRequests:'f1', committees:'c1'}
   const calls = []
   const exports = {}
   vm.runInNewContext(compile(read('src/services/schoolHub.ts')), {
-    exports, require:()=>({}), Date:class extends Date { static now(){return now} },
+    exports, require:()=>({PULLED_LESSONS_2026:[],HELP_CLASS_SCHEDULES:[]}), Date:class extends Date { static now(){return now} },
     window:{electron:{
-      schoolHubCacheGet:async()=>null, schoolHubCacheSet:async()=>true,
+      schoolHubCacheGet:async()=>saved, schoolHubCacheSet:async()=>true,
+      canReadStaffViews:async()=>direct,
       schoolHubRequest:async ({action})=>{
         calls.push(action)
+        if (hold) return new Promise(resolve=>{resume=resolve})
+        if (direct && action==='listNotices') return {ok:true,data:['direct']}
         if (quota) return {ok:false, error:'MIGRATION_URLFETCH_DAILY_QUOTA'}
         return {ok:true, data: action === 'getSyncManifest'
           ? {resources:{...versions}, generatedAt:new Date(now).toISOString()} : [action]}
@@ -81,7 +85,27 @@ async function checkSharedResources() {
   quota = false
   await view()
   assert.deepEqual(calls,['getSyncManifest'])
-  console.log('PASS same versions, changed notice, quota, recovery')
+  direct=true
+  quota=true
+  calls.length=0
+  assert.deepEqual(await exports.listNotices(true),['direct'])
+  assert.deepEqual(calls,['listNotices'],'direct notice does not wait on the Apps Script manifest')
+  exports.clearSchoolHubSessionCache()
+  saved={cacheKey:'notices',resource:'notices',data:['saved'],loadedAt:now,revision:'',signature:''}
+  hold=true
+  const changes=[]
+  const unsubscribe=exports.subscribeHubResource('notices',data=>changes.push(data))
+  const result=await exports.listNotices()
+  assert.deepEqual(result,['saved'])
+  assert.equal(changes.length,0)
+  await new Promise(resolve=>setImmediate(resolve))
+  resume({ok:true,data:['changed']})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(changes,[['changed']])
+  assert.deepEqual(await exports.listNotices(),['changed'])
+  unsubscribe()
+  console.log('PASS local notice first, delayed data refreshes open subscribers')
+  console.log('PASS same versions, changed notice, quota, recovery and direct notice')
 }
 
 async function checkNeis() {

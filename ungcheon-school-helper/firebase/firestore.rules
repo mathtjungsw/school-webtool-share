@@ -1,7 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only this exact, non-personal signal is accessible. A trusted server
+    // Only this exact, non-personal signal is accessible to sync accounts. A trusted server
     // writes {stamp: 64 lowercase hex digits} with a primary revision.
     function isAuthenticated() {
       return request.auth != null && request.auth.token.firebase.sign_in_provider == 'custom';
@@ -32,6 +32,28 @@ service cloud.firestore {
         && request.auth.uid == 'staff_' + request.resource.data.owner
         && request.resource.data.channel in ['pc','mobile']
         && request.resource.data.issued == request.time;
+    }
+    // Membership is maintained by the primary writer. No client can read the ACL.
+    function isStaffReader() {
+      return request.auth != null && request.auth.uid.matches('^staff_[a-f0-9]{64}$')
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.ungcheonStaff == true
+        && request.time.toMillis() < (request.auth.token.auth_time + 432000) * 1000
+        && request.time < timestamp.date(2027, 2, 6);
+    }
+    function mayReadView(key) {
+      let access = get(/databases/$(database)/documents/schools/ungcheon/readAccess/current).data;
+      return request.auth.uid.split('_')[1] in access.owners
+        && (key == 'status' ||
+          (key == 'notices' && get(/databases/$(database)/documents/schools/ungcheon/readViews/status).data.notices.size() == 64)
+          || (request.auth.uid == 'staff_' + key
+            && get(/databases/$(database)/documents/schools/ungcheon/readViews/status).data.schedule.size() == 64));
+    }
+    match /schools/ungcheon/readViews/{key} {
+      allow get: if isStaffReader() && mayReadView(key)
+        && ((key == 'status' && resource.data.keys().hasOnly(['notices','schedule'])
+            && resource.data.notices is string && resource.data.schedule is string)
+          || (key != 'status' && resource.data.keys().hasOnly(['payload']) && resource.data.payload is string));
     }
     match /{document=**} {
       allow read, write: if false;

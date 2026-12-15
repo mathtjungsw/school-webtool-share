@@ -159,6 +159,7 @@ contextBridge.exposeInMainWorld('electron', {
   fetchNotices: () => ipcRenderer.invoke('notices:fetch'),
 
   // 웅천고 공지·부서별 공유 링크
+  canReadStaffViews: () => ipcRenderer.invoke('schoolHub:canReadStaffViews'),
   schoolHubRequest: (request: Record<string, unknown>) =>
     ipcRenderer.invoke('schoolHub:request', request),
   schoolHubDiagnose: () => ipcRenderer.invoke('schoolHub:diagnose'),

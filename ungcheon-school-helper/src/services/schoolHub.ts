@@ -124,6 +124,7 @@ interface CacheEntry<T = unknown> {
   loadedAt: number
   request?: Record<string, unknown>
   checkedAt?: number
+  fromDisk?: boolean
 }
 
 type CacheListener = (data: unknown, cacheKey: string) => void
@@ -244,7 +245,7 @@ function restoreHubEntry(key: string, resource: HubResource) {
     if (!hasTimetableSupplement(resource, saved.data, saved.revision)) return
     const data = normalizeHubResourceData(resource, saved.data)
     sessionCache.set(key, { resource, data, revision: saved.revision || revisionFromData(data),
-      signature: saved.signature || dataSignature(data), loadedAt: saved.loadedAt })
+      signature: saved.signature || dataSignature(data), loadedAt: saved.loadedAt, fromDisk:true })
     persistentEntryCount = Math.max(persistentEntryCount, sessionCache.size)
   }).catch(() => { /* A missing local copy can be downloaded. */ }).finally(() => {
     if (diskReads.get(key) === read) diskReads.delete(key)
@@ -482,6 +483,14 @@ async function revalidateCachedResource<T>(
   if (inflight.has(cacheKey)) return
   const entry = sessionCache.get(cacheKey)
   if (!entry) return
+  if (resource === 'notices' && await window.electron.canReadStaffViews?.()) {
+    if (entry !== sessionCache.get(cacheKey)) return
+    if (entry.fromDisk || Date.now() - entry.loadedAt >= BACKGROUND_INTERVAL_MS.notices) {
+      entry.fromDisk=false
+      await fetchAndStore<T>(cacheKey,resource,{action:'listNotices'}).catch(()=>undefined)
+    }
+    return
+  }
   const nextManifest = await refreshSyncManifest()
   if (entry !== sessionCache.get(cacheKey)) return
   if (!nextManifest && Date.now() < quotaRetryAt) {
@@ -517,6 +526,11 @@ async function cachedHubRequest<T>(
     cached.request = request
     void revalidateCachedResource<T>(cacheKey, resource, request)
     return cached.data as T
+  }
+  // A quota failure in the legacy manifest must not gate the direct notice path.
+  if (resource === 'notices' && await window.electron.canReadStaffViews?.()) {
+    if (generation !== cacheGeneration) throw Error('로그인 정보가 변경되었습니다.')
+    return fetchAndStore<T>(cacheKey,resource,{...request,manual:force})
   }
   const epoch = resourceEpoch.get(resource)
   const nextManifest = await refreshSyncManifest(force)

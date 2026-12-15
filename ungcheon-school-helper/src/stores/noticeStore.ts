@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { listNotices } from '../services/schoolHub'
+import { listNotices, subscribeHubResource, type SchoolNotice } from '../services/schoolHub'
 import { SPECIAL_TIMETABLE_NOTICE } from '../services/specialTimetableDays'
 
 export interface Notice {
@@ -78,6 +78,19 @@ interface NoticeState {
   close: (snoozeToday?: boolean) => void
 }
 
+let noticeGeneration=0
+export function watchSchoolNotices() {
+  const unsubscribe=subscribeHubResource<SchoolNotice[]>('notices',items=>{
+    useNoticeStore.setState({notices:sanitize([...items,SPECIAL_TIMETABLE_NOTICE]),loaded:true})
+  })
+  void useNoticeStore.getState().fetchNotices()
+  return ()=>{
+    noticeGeneration++
+    unsubscribe()
+    useNoticeStore.setState({notices:[],loaded:false,open:false,activeId:null})
+  }
+}
+
 export const useNoticeStore = create<NoticeState>((set, get) => ({
   notices: [],
   loaded: false,
@@ -87,8 +100,10 @@ export const useNoticeStore = create<NoticeState>((set, get) => ({
 
   // 진입 시 자동 확인(On-Load Verification)
   fetchNotices: async () => {
+    const generation=noticeGeneration
     try {
-      const raw = await listNotices().catch(() => [])
+      const raw = await listNotices()
+      if (generation!==noticeGeneration) return
       const notices = sanitize([...(Array.isArray(raw) ? raw : []), SPECIAL_TIMETABLE_NOTICE])
       set({ notices, loaded: true })
 
@@ -111,7 +126,7 @@ export const useNoticeStore = create<NoticeState>((set, get) => ({
         set({ open: true, activeId: active.id })
       }
     } catch {
-      set({ loaded: true })
+      if (generation===noticeGeneration) set({ loaded: true })
     }
   },
 

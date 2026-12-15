@@ -192,6 +192,8 @@ function migrationRepository_(config, transport) {
         else if (write.syncSignal === true && write.path === 'syncSignals/current' &&
           Object.keys(write.data).length === 1 && /^[a-f0-9]{64}$/.test(write.data.stamp) &&
           writes.some(function(w){return /^primaryEpochs\/[a-f0-9]{64}$/.test(w.path) && w.updateTime && w.data.syncStamp === write.data.stamp;})) {}
+        else if (write.staffView === true && /^(readViews\/(status|notices|[a-f0-9]{64})|readAccess\/current)$/.test(write.path) &&
+          writes.some(function(w){return /^primaryEpochs\/[a-f0-9]{64}$/.test(w.path) && w.updateTime && w.data.staffViews;})) {}
         else throw migrationError_('MIGRATION_PRECONDITION_REQUIRED');
         return result;
       }) };

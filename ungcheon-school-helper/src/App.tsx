@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
 import { useAppStore } from './stores/appStore'
-import { useNoticeStore } from './stores/noticeStore'
+import { watchSchoolNotices } from './stores/noticeStore'
 import Layout from './components/Layout'
 import UpdateStatus from './components/UpdateStatus'
 import NoticeModal from './components/NoticeModal'
@@ -15,13 +15,16 @@ import { startNeisSyncScheduler } from './services/sharedNeis'
 
 export default function App() {
   const { loadConfig, setUpdateAvailable, setUpdateDownloaded, setUpdateNone, setUpdateError, config } = useAppStore()
-  const fetchNotices = useNoticeStore(s => s.fetchNotices)
   const viewer = useAuthStore(state => state.teacherName)
   const authReady = useAuthStore(state => state.ready)
   const authenticated = useAuthStore(state => state.authenticated)
   const executiveExpiresAt = useAuthStore(state => state.executiveExpiresAt)
   const lockExecutive = useAuthStore(state => state.lockExecutive)
   const bootstrapAuth = useAuthStore(state => state.bootstrap)
+
+  useEffect(() => {
+    if (authenticated && viewer) return watchSchoolNotices()
+  },[authenticated,viewer])
 
   useEffect(() => {
     void (async () => {
@@ -31,7 +34,6 @@ export default function App() {
       if (loadedConfig.schoolHubUrl && useAuthStore.getState().authenticated) {
         void preloadSchoolHubCache(useAuthStore.getState().teacherName)
       }
-      if (useAuthStore.getState().authenticated) await fetchNotices()   // 설정 로드 후 공지 자동 확인 → 새 공지 있으면 팝업
     })()
     if (!window.electron) return
     const clearSessionCache = () => clearSchoolHubSessionCache()

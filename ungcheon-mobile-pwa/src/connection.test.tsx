@@ -6,6 +6,12 @@ import { loadDashboard, MobileQuotaError, MobileSessionExpiredError, QUOTA_MESSA
 import { deleteUserCache, readUserCache, writeUserCache } from './cache'
 import { schoolClock } from './domain'
 import type { DashboardPayload } from './types'
+import { readStaffView, staffViewsAvailable, StaffViewDenied } from '../../ungcheon-school-helper/electron/main/firebase-login'
+
+vi.mock('../../ungcheon-school-helper/electron/main/firebase-login',async original=>({
+  ...await original<typeof import('../../ungcheon-school-helper/electron/main/firebase-login')>(),
+  readStaffView:vi.fn(), staffViewsAvailable:vi.fn(()=>false),
+}))
 
 vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), loadDashboard: vi.fn(), verifyViewer: vi.fn(), secureReadAction: async () => undefined }))
 vi.mock('./cache', () => ({ readUserCache: vi.fn(), writeUserCache: vi.fn(), deleteUserCache: vi.fn(), upgradeDashboardCache: vi.fn() }))
@@ -34,13 +40,71 @@ function dailyRequests() {
 
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); seedSession()
+  vi.mocked(staffViewsAvailable).mockReturnValue(false)
   vi.mocked(readUserCache).mockResolvedValue(null)
   vi.mocked(writeUserCache).mockResolvedValue(undefined)
   vi.mocked(deleteUserCache).mockResolvedValue(undefined)
-  vi.mocked(loadDashboard).mockResolvedValue(fixture())
+  // Compute the fixture date after each test installs its school clock.
+  vi.mocked(loadDashboard).mockImplementation(async()=>fixture())
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe('본인 시간표 직접 확인', () => {
+  beforeEach(()=>{
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date('2026-12-15T01:00:00Z'))
+    seedSession()
+    vi.mocked(staffViewsAvailable).mockReturnValue(true)
+    const teacherTimetable={name:NAME,label:NAME,load:'',slots:Array.from({length:35},(_,i)=>({value:i===7?'101\n가상과학':'',locked:false})),
+      datedSlots:{'2026-12-21':['101\n임시과학','','','','','','']}}
+    vi.mocked(readStaffView).mockResolvedValue({version:'demo',checkedAt:Date.now(),data:{from:'2026-12-14',to:'2027-02-05',teacherTimetable,timetableChanges:[],timetableOverrides:[]}})
+  })
+  it('새 기기에서 일정이 지연되거나 한도가 초과되어도 오늘 수업과 다음 주 임시수업이 보인다',async()=>{
+    const pending=deferred<DashboardPayload>()
+    vi.mocked(loadDashboard).mockReturnValue(pending.promise)
+    render(<App />)
+    expect((await screen.findAllByText(/가상과학/)).length).toBeGreaterThan(0)
+    await act(async()=>pending.reject(new MobileQuotaError()))
+    expect(await screen.findByText(/다른 일정은 최신 자료를 확인하지 못했습니다/)).toBeInTheDocument()
+    expect(screen.getAllByText(/가상과학/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByText('주간 시간표'))
+    await screen.findByText('주간 교사 시간표')
+    fireEvent.click(await screen.findByRole('button',{name:'다음 주 시간표'}))
+    expect((await screen.findAllByText(/임시과학/)).length).toBeGreaterThan(0)
+    expect(loadDashboard).toHaveBeenCalledTimes(1)
+  })
+  it('일정 응답 전에 기기에 저장하고 재실행 직후 이전 수업을 띄운 뒤 변경분으로 교체한다',async()=>{
+    const store=new Map<string,DashboardPayload>()
+    vi.mocked(writeUserCache).mockImplementation(async(_,data,key)=>{store.set(key!,structuredClone(data))})
+    vi.mocked(readUserCache).mockImplementation(async(_,key)=>store.get(key!)??null)
+    const slow=deferred<DashboardPayload>()
+    vi.mocked(loadDashboard).mockReturnValue(slow.promise)
+    const opened=render(<App />)
+    expect((await screen.findAllByText(/가상과학/)).length).toBeGreaterThan(0)
+    expect([...store.keys()].some(k=>k.startsWith('personal-v1/'))).toBe(true)
+    opened.unmount()
+    vi.mocked(staffViewsAvailable).mockReturnValue(false)
+    render(<App />)
+    expect((await screen.findAllByText(/가상과학/)).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/이전 자료/).length).toBeGreaterThan(0)
+    const next=fixture()
+    const teacher={name:NAME,label:NAME,load:'',slots:Array.from({length:35},(_,i)=>({value:i===7?'101\n수정과학':'',locked:false}))}
+    next.bundle!.teacherTimetable=teacher
+    next.timetable={version:1,title:'변경',uploadedAt:next.cachedAt,teachers:[teacher]}
+    await act(async()=>slow.resolve(next))
+    expect((await screen.findAllByText(/수정과학/)).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/가상과학/)).not.toBeInTheDocument()
+  })
+  it('권한이 거절되면 저장본과 세션을 제거하고 우회 조회하지 않는다',async()=>{
+    vi.mocked(readStaffView).mockRejectedValueOnce(new StaffViewDenied())
+    render(<App />)
+    expect(await screen.findByText(SESSION_EXPIRED_MESSAGE)).toBeInTheDocument()
+    expect(deleteUserCache).toHaveBeenCalledWith(NAME)
+    expect(loadDashboard).not.toHaveBeenCalled()
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull()
+  })
+})
 
 describe('모바일 2주 자료 미리 받기', () => {
   const today = '2026-11-21'

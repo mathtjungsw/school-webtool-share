@@ -12,7 +12,7 @@ import { mkdirSync } from 'node:fs'
 import { startPreviewBackend } from './preview-backend'
 import { LAB_STAFF } from './attendance-lab-data'
 import { createStaffAuth } from './staff-auth'
-import { firebaseLogin } from './firebase-login'
+import { firebaseLogin, clearStaffViews, invalidateStaffViews, readStaffView, StaffViewDenied, staffViewsAvailable } from './firebase-login'
 import { registerGradeVault } from './grade-vault'
 import { registerFeatureViews } from './feature-views'
 import { registerUpdateManager } from './update-manager'
@@ -1239,11 +1239,17 @@ async function fetchSchoolHub(
 import { createDirectCheck, type DirectHint } from './direct-sync'
 const pcSignal = createDirectCheck()
 let checkedManifest: Record<string, unknown> | undefined
-staffAuth.onChange(() => { pcSignal.clear(); checkedManifest = undefined })
+staffAuth.onChange(() => {
+  pcSignal.clear()
+  checkedManifest = undefined
+  if (!staffAuth.snapshot().authenticated) clearStaffViews()
+})
 
 async function requestSchoolHub(payload: Record<string, unknown>) {
   const sessionGeneration = staffAuth.sessionGeneration()
+  const personal = payload.action === 'readMySchedule'
   if (IS_PREVIEW) {
+    if (personal) return {ok:false}
     if (!HUB_ACTIONS.has(String(payload.action))) return { ok:false, code:'LOCAL_ACTION_BLOCKED', error:'허용되지 않은 요청입니다.' }
     const before = staffAuth.snapshot()
     if (!before.authenticated) return {ok:false,code:'AUTH_REQUIRED',error:'시험 계정으로 로그인해 주세요.'}
@@ -1256,6 +1262,33 @@ async function requestSchoolHub(payload: Record<string, unknown>) {
   }
   if (!staffAuth.snapshot().authenticated) return { ok: false, code: 'AUTH_REQUIRED', error: '로그인이 필요합니다.' }
 
+  if (personal || payload.action === 'listNotices') {
+    const identity = staffAuth.snapshot()
+    const ticket = String(staffAuth.authorizePayload({}).staffToken)
+    const cacheKey = 'mySchedule-v1'
+    if (personal && payload.saved === true) {
+      const entry = await readPersistentHubCacheEntry(cacheKey).catch(()=>null)
+      const saved = entry?.data as {expiresAt?:string;view?:unknown}|undefined
+      if (sessionGeneration!==staffAuth.sessionGeneration() || !staffAuth.snapshot().authenticated ||
+          !entry || saved?.expiresAt!==identity.expiresAt) return {ok:false}
+      return {ok:true,data:saved.view,checkedAt:entry.loadedAt}
+    }
+    try {
+      const view = await readStaffView(identity.teacherName,ticket,personal?'schedule':'notices',payload.manual===true)
+      if (sessionGeneration !== staffAuth.sessionGeneration() || !staffAuth.snapshot().authenticated) return {ok:false,code:'AUTH_REQUIRED',error:'로그인이 변경되었습니다.'}
+      if (view && personal) {
+        try {
+          writePersistentHubCache({cacheKey,resource:'mySchedule',data:{expiresAt:identity.expiresAt,view:view.data},
+            revision:'',signature:'',loadedAt:view.checkedAt})
+        } catch { /* A failed encrypted save must not discard a good online response. */ }
+      }
+      if (view) return {ok:true,data:view.data,checkedAt:view.checkedAt}
+      if (personal) return {ok:false}
+    } catch (error) {
+      if (error instanceof StaffViewDenied && sessionGeneration === staffAuth.sessionGeneration()) staffAuth.clear()
+      return {ok:false,code:'AUTH_REQUIRED',error:'자료 열람 권한을 다시 확인해 주세요.'}
+    }
+  }
   const manifestRequest = payload.action === 'getSyncManifest'
   const previous = checkedManifest
   const owner = String(sessionGeneration)
@@ -1463,12 +1496,15 @@ ipcMain.handle('notifier:check',()=>checkTodaySchedule())
 ipcMain.handle('notifier:list',()=>store.get('notifier.events.'+createHash('sha256').update(staffAuth.snapshot().teacherName).digest('hex'),[]))
 const hubReads = new Map<string, ReturnType<typeof requestSchoolHub>>()
 const sharedHubReads = createSchoolHubReadCache<Awaited<ReturnType<typeof requestSchoolHub>>>()
+ipcMain.handle('schoolHub:canReadStaffViews',event=>trustedApp(event) && !IS_PREVIEW &&
+  staffAuth.snapshot().authenticated && staffViewsAvailable(String(staffAuth.authorizePayload({}).staffToken)))
 ipcMain.handle('schoolHub:request', (event, payload: Record<string, unknown>) => {
   if (!trustedApp(event)) return { ok: false, error: '허용되지 않은 화면입니다.' }
   const action = String(payload.action)
+  if (action === 'readMySchedule') return requestSchoolHub(payload)
   if (!HUB_READ_ACTIONS.has(action)) {
     return requestSchoolHub(payload).then(result => {
-      if (result.ok) sharedHubReads.invalidateManifest()
+      if (result.ok) { sharedHubReads.invalidateManifest(); invalidateStaffViews() }
       return result
     })
   }

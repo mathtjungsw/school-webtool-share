@@ -32,6 +32,7 @@ import { useWeather } from '../components/useWeather'
 import { getSharedNeisSnapshot } from '../services/sharedNeis'
 import {
   getSchoolTimetable,
+  getSchoolHubSourceStatus,
   getTimetableOverrides,
   listStaffChecklists,
   listCommitteeState,
@@ -239,6 +240,11 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
   const [creativeScheduleLoading, setCreativeScheduleLoading] = useState(false)
   const [creativeScheduleError, setCreativeScheduleError] = useState('')
   const [timetableChanges, setTimetableChanges] = useState<TimetableChangeRequest[]>([])
+  const [scheduleState, setScheduleState] = useState<'loading'|'direct'|'saved'|'fallback'|'unknown'>('loading')
+  const [checkedScheduleAt,setCheckedScheduleAt] = useState('')
+  const directSchedule = useRef(false)
+  const personalCheckedAt = useRef(0)
+  const loadTimetableChanges = useRef<() => void>(() => {})
   const [timetable, setTimetable] = useState<TimetableEntry[]>([])
   const [teacherTT, setTeacherTT] = useState<TimetableEntry[]>([])
   const [sharedTeacher, setSharedTeacher] = useState<TeacherTimetable | null>(null)
@@ -351,28 +357,19 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
     }
     let cancelled = false
     Promise.all([
-      getSchoolTimetable().catch(() => null),
       listCommitteeState().catch(() => ({ assignments: [], events: [] })),
       listStaffChecklists(config.teacherName!.trim()).catch(() => []),
-      getTimetableOverrides(false).catch(() => []),
     ])
-      .then(([shared, committeeState, tasks, overrides]) => {
+      .then(([committeeState, tasks]) => {
         if (cancelled) return
         const name = config.teacherName!.trim()
-        setPulledLessons(listPulledLessonsForTeacher(name))
-        setSharedTeacher(shared?.teachers.find(teacher =>
-          teacher.name === name || teacher.label.startsWith(name),
-        ) ?? null)
         setCommitteeEvents(committeeState.events.filter(event => event.memberNames.includes(name)))
         setSharedTasks(tasks)
-        setTimetableOverrides(overrides)
       })
       .catch(() => {
         if (!cancelled) {
-          setSharedTeacher(null)
           setCommitteeEvents([])
           setSharedTasks([])
-          setTimetableOverrides([])
         }
       })
     return () => { cancelled = true }
@@ -390,6 +387,7 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
     const name = config.teacherName?.trim()
     if (!config.schoolHubUrl || !name) return
     const unsubscribeTimetable = subscribeHubResource<SchoolTimetable | null>('timetable', shared => {
+      if (directSchedule.current) return
       setPulledLessons(listPulledLessonsForTeacher(name))
       setSharedTeacher(shared?.teachers.find(teacher =>
         teacher.name === name || teacher.label.startsWith(name),
@@ -401,7 +399,9 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
     const unsubscribeTasks = subscribeHubResource<StaffChecklist[]>('staffChecklists', (tasks, cacheKey) => {
       if (cacheKey.includes(`staffChecklists:${name}:`)) setSharedTasks(tasks)
     })
-    const unsubscribeOverrides = subscribeHubResource<DailyTimetableOverride[]>('timetableOverrides', setTimetableOverrides)
+    const unsubscribeOverrides = subscribeHubResource<DailyTimetableOverride[]>('timetableOverrides', items => {
+      if (!directSchedule.current) setTimetableOverrides(items)
+    })
     return () => { unsubscribeTimetable(); unsubscribeCommittees(); unsubscribeTasks(); unsubscribeOverrides() }
   }, [config.schoolHubUrl, config.teacherName])
 
@@ -583,19 +583,94 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
     finally { setCreativeScheduleLoading(false) }
   }, [selectedDate])
 
-  const loadTimetableChanges = useCallback(async () => {
-    const name = config.teacherName?.trim()
-    if (!name || !config.schoolHubUrl) return setTimetableChanges([])
-    const dashboardWeekStart = startOfWeek(new Date(), { weekStartsOn: 0 })
-    const selectedWeekStart = startOfWeek(new Date(`${selectedDate}T00:00:00`), { weekStartsOn: 0 })
-    const fromDate = dashboardWeekStart < selectedWeekStart ? dashboardWeekStart : selectedWeekStart
-    const toDate = dashboardWeekStart > selectedWeekStart ? addDays(dashboardWeekStart, 13) : addDays(selectedWeekStart, 13)
-    try { setTimetableChanges(await listTimetableChanges(name, format(fromDate, 'yyyy-MM-dd'), format(toDate, 'yyyy-MM-dd'))) }
-    catch { setTimetableChanges([]) }
-  }, [config.schoolHubUrl, config.teacherName, selectedDate])
+  useEffect(() => {
+    directSchedule.current=false
+    setScheduleState('loading')
+    setCheckedScheduleAt('')
+    personalCheckedAt.current=0
+    setSharedTeacher(null)
+    setPulledLessons([])
+    setTimetableOverrides([])
+    setTimetableChanges([])
+  }, [config.teacherName,config.schoolHubUrl])
 
-  useEffect(() => { void loadCreativeSchedule(); void loadTimetableChanges() }, [loadCreativeSchedule, loadTimetableChanges])
-  useEffect(() => { const handler = () => void loadTimetableChanges(); window.addEventListener('timetableChanges:updated', handler); return () => window.removeEventListener('timetableChanges:updated', handler) }, [loadTimetableChanges])
+  useEffect(() => {
+    let sequence = 0
+    const name = config.teacherName?.trim()
+    if (!name || !config.schoolHubUrl) return
+    type Personal = { from:string; to:string; teacherTimetable:TeacherTimetable & {pulledLessons:PulledLesson[]};
+      timetableChanges:TimetableChangeRequest[]; timetableOverrides:DailyTimetableOverride[] }
+    type Response = {ok:boolean;data?:Personal;code?:string;checkedAt?:number}|null
+    const week = getWeekDates(timetableDate)
+    const show = (response:Response, source:'saved'|'direct') => {
+      const view = response?.data
+      if (!response?.ok || !view || view.teacherTimetable?.name!==name || !view.from || !view.to ||
+          toYmd(view.from)>week[0] || toYmd(view.to)<week[4] || view.teacherTimetable.slots?.length!==35 ||
+          !Array.isArray(view.teacherTimetable.pulledLessons) || !Array.isArray(view.timetableChanges) ||
+          !Array.isArray(view.timetableOverrides)) return false
+      directSchedule.current=true
+      personalCheckedAt.current=response.checkedAt || 0
+      setSharedTeacher(view.teacherTimetable)
+      setPulledLessons(view.teacherTimetable.pulledLessons)
+      setTimetableOverrides(view.timetableOverrides)
+      setTimetableChanges(view.timetableChanges)
+      setScheduleState(source)
+      setCheckedScheduleAt(response.checkedAt ? format(response.checkedAt,'M월 d일 HH:mm') : '')
+      return true
+    }
+    const refresh = async (manual=false) => {
+      const id = ++sequence
+      let pending = true
+      if (id===1 && !directSchedule.current) {
+        void window.electron.schoolHubRequest({action:'readMySchedule',saved:true}).then(result=>{
+          if (pending && id===sequence) show(result as Response,'saved')
+        }).catch(()=>undefined)
+      }
+      const response = await window.electron.schoolHubRequest({action:'readMySchedule',manual}).catch(()=>null) as Response
+      if (id!==sequence) return
+      if (response?.code==='AUTH_REQUIRED') {
+        pending=false
+        setSharedTeacher(null)
+        setPulledLessons([])
+        setTimetableChanges([])
+        setTimetableOverrides([])
+        setScheduleState('unknown')
+        return
+      }
+      if (show(response,'direct')) { pending=false; return }
+      if (directSchedule.current) setScheduleState('saved')
+      const dashboardWeekStart = startOfWeek(new Date(), { weekStartsOn: 0 })
+      const selectedWeekStart = startOfWeek(new Date(`${selectedDate}T00:00:00`), { weekStartsOn: 0 })
+      const fromDate = dashboardWeekStart < selectedWeekStart ? dashboardWeekStart : selectedWeekStart
+      const toDate = dashboardWeekStart > selectedWeekStart ? addDays(dashboardWeekStart, 13) : addDays(selectedWeekStart, 13)
+      try {
+        const [shared,overrides,changes] = await Promise.all([getSchoolTimetable(),getTimetableOverrides(false),
+          listTimetableChanges(name, format(fromDate, 'yyyy-MM-dd'), format(toDate, 'yyyy-MM-dd'))])
+        if (id!==sequence) return
+        pending=false
+        const older=getSchoolHubSourceStatus(['timetable','timetableChanges','timetableOverrides'])
+          .some(source=>(source.checkedAt || 0)<personalCheckedAt.current)
+        if (directSchedule.current && (older || !shared)) {
+          setScheduleState('saved')
+          return
+        }
+        directSchedule.current=false
+        setSharedTeacher(shared?.teachers.find(t=>t.name===name || t.label.startsWith(name)) ?? null)
+        setPulledLessons(listPulledLessonsForTeacher(name))
+        setTimetableOverrides(overrides)
+        setTimetableChanges(changes)
+        setScheduleState(shared?'fallback':'unknown')
+      } catch { if (id===sequence) setScheduleState(directSchedule.current?'saved':'unknown') }
+    }
+    const handler = () => void refresh(true)
+    loadTimetableChanges.current=handler
+    void refresh()
+    window.addEventListener('timetableChanges:updated', handler)
+    const timer=window.setInterval(()=>{ if (directSchedule.current && !document.hidden) void refresh() },300000)
+    return () => { sequence++; loadTimetableChanges.current=()=>{}; window.removeEventListener('timetableChanges:updated', handler); window.clearInterval(timer) }
+  }, [config.schoolHubUrl, config.teacherName, selectedDate, timetableDate])
+
+  useEffect(() => { void loadCreativeSchedule() }, [loadCreativeSchedule])
 
   const goDay = (delta: number) => {
     const d = new Date(selectedDate)
@@ -808,7 +883,7 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
             )}
           </div>
           <button
-            onClick={() => { void load(true); void loadWeeklyPlan(true); void loadDutySchedule(true); void loadCreativeSchedule(true); void loadTimetableChanges() }}
+            onClick={() => { void load(true); void loadWeeklyPlan(true); void loadDutySchedule(true); void loadCreativeSchedule(true); loadTimetableChanges.current() }}
             disabled={loading || weeklyPlanLoading || dutyScheduleLoading || creativeScheduleLoading || !hasSchool}
             className="btn-ghost flex items-center gap-1.5 disabled:opacity-40"
           >
@@ -818,7 +893,7 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
         </div>
       </div>
 
-      <SchoolDataStatus resources={['timetable', 'timetableChanges', 'timetableOverrides', 'staffChecklists', 'committees', 'sharedNeis']} />
+      <SchoolDataStatus resources={scheduleState==='direct' ? ['staffChecklists','committees','sharedNeis'] : ['timetable', 'timetableChanges', 'timetableOverrides', 'staffChecklists', 'committees', 'sharedNeis']} />
       {specialTimetableDay && (
         <div className="mb-2 flex min-h-11 items-center gap-2.5 rounded-xl border-2 border-amber-400 bg-amber-100 px-3 py-1.5 text-slate-950 shadow-sm">
           <BellRing size={16} className="shrink-0 text-amber-700" />
@@ -953,6 +1028,9 @@ export default function Dashboard({ onNavigate, shortcuts, onToggleShortcut, onR
             </div>
 
             <DashCard icon={<BookOpen size={14} className="text-sky-400"/>} title="시간표" badge="주간" badgeColor="sky" className="h-full self-stretch">
+              {scheduleState==='direct' && <p role="status" className="mb-2 text-sm text-emerald-800">내 수업 · {checkedScheduleAt} 확인</p>}
+              {scheduleState==='saved' && <p role="status" className="mb-2 text-sm text-amber-800">이전 시간표 · {checkedScheduleAt} 기준입니다. 이후 변경은 확인되지 않았습니다.</p>}
+              {scheduleState==='unknown' && <p role="status" className="mb-2 text-sm text-amber-800">최신 시간표를 확인하지 못했습니다. 빈칸은 공강을 뜻하지 않습니다.</p>}
               <TimetableSection
                 timetable={timetable}
                 teacherTT={teacherTT}
