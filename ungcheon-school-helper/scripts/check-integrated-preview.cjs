@@ -11,6 +11,7 @@ async function run(){
  console.log('PASS XLSX settings-only and full restore round trips, 217 synthetic student rows')
  const props=new Map([['UNG_PRIVATE_REPO','sample/school'],['UNG_PRIVATE_WRITE_TOKEN','writer'],['UNG_PRIVATE_READ_TOKEN','reader']]),cache=new Map(),rev='1'.repeat(40);let isPrivate=false,content='',writes=0;const propsApi={getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)};
  const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>propsApi},CacheService:{getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v)})},Utilities:{Charset:{UTF_8:'utf8'},base64Encode:t=>Buffer.from(t).toString('base64'),base64Decode:t=>Buffer.from(t,'base64'),newBlob:b=>({getDataAsString:()=>b.toString()})},UrlFetchApp:{fetch:(url,opts)=>{assert.equal(opts.followRedirects,false);let value;if(url.endsWith('/repos/sample/school')){value={private:isPrivate}}else if(opts.method==='put'){assert.equal(opts.headers.Authorization,'Bearer writer');content=JSON.parse(opts.payload).content;writes++;value={commit:{sha:rev}}}else{assert.equal(opts.headers.Authorization,'Bearer reader');assert.ok(url.endsWith('?ref='+rev));value={content,encoding:'base64',sha:'b'.repeat(40)}}return {getResponseCode:()=>200,getContentText:()=>JSON.stringify(value)}}}})
+ ctx.migrationBackendContext_=null
  vm.runInContext(fs.readFileSync('server/PrivateSchoolData.gs','utf8'),ctx)
  const data={version:1,uploadedAt:'2026-11-18T00:00:00.000Z',members:[{name:'가상교사',position:'교사'}]}
  const newer={...data,version:2,uploadedAt:'2026-11-18T00:00:01.000Z'}

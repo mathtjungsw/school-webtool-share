@@ -16,11 +16,43 @@ function privateSchoolGit_(endpoint, writer, content, credentials) {
   const options={method:content?'put':'get',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},followRedirects:false,muteHttpExceptions:true};
   if(content){ options.contentType='application/json';options.payload=JSON.stringify(content); }
   const result=UrlFetchApp.fetch('https://api.github.com/repos/'+repo+endpoint,options);
-  if(result.getResponseCode()<200 || result.getResponseCode()>=300) throw Error('비공개 학교 자료 조회 또는 저장에 실패했습니다.');
+  if(result.getResponseCode()<200 || result.getResponseCode()>=300) {
+    const error=Error('비공개 학교 자료 조회 또는 저장에 실패했습니다.');
+    error.githubStatus=result.getResponseCode();
+    throw error;
+  }
   return JSON.parse(result.getContentText());
 }
 function privateSchoolRead_(group) {
   return privateSchoolReadAt_(group,privateSchoolRevision_(group));
+}
+// Server-only recovery for immutable schedule inputs. No caller-supplied URL,
+// body, credentials or unpinned branch may reach the publisher through this path.
+function privateScheduleFile_(group,rev) {
+  const dated = group === 'dated';
+  if (!['timetable','studentTimetable','dated'].includes(group) || !/^[a-f0-9]{40}$/.test(rev) ||
+      rev !== (dated ? DATED_PLAN_REV_ : privateSchoolRevision_(group))) throw Error('시간표 원본 버전을 확인해 주세요.');
+  const path = '/contents/school/' + (dated ? 'dated/2026-12-09' : group) + '.json?ref=' + rev;
+  const read = publisher => {
+    const file = privateSchoolGit_(path, publisher);
+    if (file.content && file.encoding === 'base64') return file;
+    if (!/^[a-f0-9]{40}$/.test(file.sha || '')) throw Error('시간표 원본 파일을 확인해 주세요.');
+    return privateSchoolGit_('/git/blobs/'+file.sha, publisher);
+  };
+  const cache = CacheService.getScriptCache();
+  const repo = PropertiesService.getScriptProperties().getProperty('UNG_PRIVATE_REPO');
+  const key = 'school-schedule:read401:' + repo;
+  if (cache.get(key) !== '1') {
+    try { return read(false); }
+    catch (error) {
+      if (error.githubStatus !== 401) throw error;
+      const target = privateSchoolGit_('',true);
+      if (target.private !== true || target.full_name !== repo) throw Error('학교 저장소를 확인해 주세요.');
+      cache.put(key,'1',300);
+      console.warn('SCHEDULE_READER_RENEWAL_REQUIRED');
+    }
+  }
+  return read(true);
 }
 function privateSchoolReadAt_(group,rev,credentials) {
   if(PRIVATE_SCHOOL_GROUPS_.indexOf(group)<0 || !/^[0-9a-f]{40}$/.test(rev)) throw Error('학교 자료 버전이 올바르지 않습니다.');
@@ -38,7 +70,9 @@ function privateSchoolReadAt_(group,rev,credentials) {
   // An exhausted URL Fetch service also blocks GitHub. Preserve the existing
   // missing-supplement behavior and use only a pinned cache hit or verified sheet.
   if(migrationBackendContext_ && migrationBackendContext_.quotaBackup)throw migrationError_('MIGRATION_URLFETCH_DAILY_QUOTA');
-  const blob=privateSchoolGit_('/contents/school/'+group+'.json?ref='+rev,false,null,credentials);
+  const pinnedSchedule=!credentials && ['timetable','studentTimetable'].includes(group) && rev===privateSchoolRevision_(group);
+  const blob=pinnedSchedule ? privateScheduleFile_(group,rev) :
+    privateSchoolGit_('/contents/school/'+group+'.json?ref='+rev,false,null,credentials);
   const payload=(blob.content && blob.encoding==='base64') ? blob : privateSchoolGit_('/git/blobs/'+blob.sha,false,null,credentials);
   const raw=Utilities.newBlob(Utilities.base64Decode(payload.content.replace(/\s/g,''))).getDataAsString('UTF-8');
   try {

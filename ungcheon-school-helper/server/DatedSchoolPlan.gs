@@ -6,7 +6,7 @@ function readDatedSchoolPlan_() {
   const key = 'dated-plan:' + DATED_PLAN_REV_;
   const hit = cache.get(key);
   if (hit) return JSON.parse(hit);
-  const file = privateSchoolGit_('/contents/school/dated/2026-12-09.json?ref=' + DATED_PLAN_REV_, false);
+  const file = privateScheduleFile_('dated', DATED_PLAN_REV_);
   const raw = Utilities.newBlob(Utilities.base64Decode(file.content.replace(/\s/g,''))).getDataAsString('UTF-8');
   const plan = JSON.parse(raw);
   if (!plan.teachers || DATED_PLAN_DATES_.some(date => !plan.days[date])) throw Error('임시시간표를 확인할 수 없습니다.');

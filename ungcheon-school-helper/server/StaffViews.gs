@@ -122,3 +122,21 @@ function prepareStaffReadViews() {
   if (!result || !Number.isSafeInteger(result.changed)) throw Error('STAFF_VIEW_NOT_PUBLISHED');
   console.log('STAFF_VIEWS_PUBLISHED ' + result.changed);
 }
+
+// Editor diagnostics only. Never log tokens, response bodies or school rows.
+function inspectStaffScheduleSources() {
+  migrationProductionIdentity_();
+  const rev = privateSchoolRevision_('timetable');
+  if (!/^[a-f0-9]{40}$/.test(rev)) throw Error('STAFF_VIEW_NO_REVISION');
+  const check = (label, read) => {
+    try { console.log(label + (read() ? ' OK' : ' INVALID')); }
+    catch (err) {
+      const status = Number(err.githubStatus);
+      console.log(label + ' ' + (status || (/quota|too many times/i.test(String(err)) ? 'QUOTA' : 'READ_ERROR')));
+    }
+  };
+  check('PRIVATE_READ', () => privateSchoolGit_('',false).private === true);
+  check('PRIVATE_WRITER_METADATA', () => privateSchoolGit_('',true).private === true);
+  check('TEACHER_TABLE', () => Array.isArray(privateSchoolRead_('timetable').pulledLessons));
+  check('DATED_PLAN', () => !!readDatedSchoolPlan_().teachers);
+}
