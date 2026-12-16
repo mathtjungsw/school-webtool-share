@@ -122,6 +122,29 @@ const closed=[{date:monday,action:'clear',id:'close',active:true,targetPeriod:1,
 assert.ok(!findCommonFreeSlots(buildExchangeWeek(master,monday,[],[],closed),[1,2]).includes(0))
 assert.throws(()=>validate(master,cover,[],[],closed),/대강 불가/)
 assert.deepEqual(findCommonFreeSlots(buildExchangeWeek(master,'2027-01-04',[],[],[]),[1,2]),[])
+// Same class and period, new instructor. Never infer the roster from the room alone.
+{
+  const date='2026-12-21', source={date:'2026-12-14',period:3}
+  const table=structuredClone(master)
+  const [original,assigned,other]=table.teachers
+  original.slots[2].value='101\nA_과학'
+  original.datedSlots={[date]:['']}
+  assigned.datedSlots={[date]:[['1-1\nA과학','교환']]}
+  assigned.datedPlanDays={[date]:[['월 3'],['월 3']]}
+  const lookup=()=>context.datedAttendanceSource_(table,assigned.name,date,1,source)
+  assert.equal(lookup().teacherName,original.name)
+  assert.equal(lookup().period,3)
+  assert.equal(lookup().changeType,'exchange')
+  assert.equal(context.datedAttendanceSource_(table,original.name,date,1,source),null)
+  original.datedSlots[date][0]='다른 수업'
+  assert.equal(lookup(),null)
+  original.datedSlots[date][0]=''
+  other.slots[2].value=original.slots[2].value
+  assert.equal(lookup(),null)
+  other.slots[2].value=''
+  original.slots[2].value='101\nB_과학'
+  assert.equal(lookup(),null)
+}
 const temporary=structuredClone(master)
 for(const [i,t] of temporary.teachers.entries()) t.datedSlots={'2026-12-21':[i===2?['','출장']:i===0?'101\n역사':'','']}
 const scheduled=buildExchangeWeek(temporary,'2026-12-21',[],[],[])

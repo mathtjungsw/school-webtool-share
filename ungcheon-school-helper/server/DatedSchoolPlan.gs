@@ -1,5 +1,5 @@
 // Only the immutable reference is shipped. Named assignments stay in the private school repository.
-const DATED_PLAN_REV_ = '0764adf74fd60cbfa21803630bc06a99ef1d9bd0';
+const DATED_PLAN_REV_ = '62b38b120a8c7261fe64f8d66ef72178cf86f633';
 const DATED_PLAN_DATES_ = ['2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-28'];
 function readDatedSchoolPlan_() {
   const cache = CacheService.getScriptCache();
@@ -116,6 +116,14 @@ function datedAttendanceSource_(table, name, date, period, source) {
       }
     }
     if(pair.length===1)return pair[0];
+    // A teacher can change while the class and subject stay in the same period.
+    // Only inherit a unique original enrolment if the former teacher is now free.
+    if (!pair.length) {
+      const original = table.teachers.filter(t => t.slots[slot] && normalize(t.slots[slot].value)===wanted);
+      if (original.length===1 && original[0].name!==name && original[0].datedSlots?.[date]?.[period-1]==='') {
+        return {date:source.date,period:source.period,teacherName:original[0].name,changeType:'exchange',originalLabel:'학교 임시시간표 교환'};
+      }
+    }
   }
   return null;
 }
